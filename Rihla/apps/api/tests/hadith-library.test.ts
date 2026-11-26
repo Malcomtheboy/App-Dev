@@ -32,7 +32,8 @@ test("plain hadith lookups are answered from the library without using Gemini or
     if (token === "invalid-test-token") {
       throw Object.assign(new Error("Rejected test token"), { code: "auth/invalid-id-token" });
     }
-    return { uid: token };
+    // Tokens named "unconfirmed-..." belong to people who have not confirmed their email.
+    return { uid: token, email_verified: !token.startsWith("unconfirmed-") };
   });
 
   const originalListen = express.application.listen;
@@ -120,6 +121,15 @@ test("plain hadith lookups are answered from the library without using Gemini or
   }
   assert.equal(geminiCalls, 0);
 
+  // Free library answers don't need a confirmed email; the AI does.
+  const unconfirmedLookup = await ask("nawawi 1", "unconfirmed-user");
+  assert.equal(unconfirmedLookup.status, 200);
+  assert.equal((await unconfirmedLookup.json()).via, "library");
+  const blocked = await ask("What does Nawawi 1 mean?", "unconfirmed-user");
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).code, "email_not_verified");
+  assert.equal(geminiCalls, 0);
+
   // Explanations and questions with no library match still go to Gemini.
   const explained = await (await ask("What does Nawawi 1 mean?")).json();
   assert.equal(explained.reply, "Gemini answered.");
@@ -130,5 +140,5 @@ test("plain hadith lookups are answered from the library without using Gemini or
 
   // The health page counts how many requests the library absorbed.
   const health = await (await fetch(`${baseUrl}/api/health`)).json();
-  assert.equal(health.services.ai.libraryAnswers, 11);
+  assert.equal(health.services.ai.libraryAnswers, 12);
 });

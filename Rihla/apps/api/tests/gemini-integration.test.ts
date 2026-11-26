@@ -28,7 +28,7 @@ test("the real Gemini route preserves authentication, experience levels and veri
     if (token === "invalid-test-token") {
       throw Object.assign(new Error("Rejected test token"), { code: "auth/invalid-id-token" });
     }
-    return { uid: token };
+    return { uid: token, email_verified: token !== "unconfirmed-user" };
   });
 
   // Capture the production Express app without starting its configured port.
@@ -109,6 +109,12 @@ test("the real Gemini route preserves authentication, experience levels and veri
   assert.equal(geminiBodies.length, 0);
   assert.equal(hadithFetches, 0);
 
+  // Signed in but email not confirmed: refused before Gemini is ever called.
+  const unconfirmed = await ask("unconfirmed-user");
+  assert.equal(unconfirmed.status, 403);
+  assert.equal((await unconfirmed.json()).code, "email_not_verified");
+  assert.equal(geminiBodies.length, 0);
+
   const cases = [
     { level: "new", note: "The user is new to Islam." },
     { level: "beginner", note: "The user knows the basics" },
@@ -136,5 +142,5 @@ test("the real Gemini route preserves authentication, experience levels and veri
   }
   assert.equal(geminiBodies.length, 4);
   assert.equal(hadithFetches, 1);
-  assert.deepEqual(tokens, ["invalid-test-token", ...cases.map((_, index) => `integration-user-${index}`)]);
+  assert.deepEqual(tokens, ["invalid-test-token", "unconfirmed-user", ...cases.map((_, index) => `integration-user-${index}`)]);
 });

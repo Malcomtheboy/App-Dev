@@ -3,7 +3,10 @@ import { rateLimit } from "express-rate-limit";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
-type VerifyToken = (token: string) => Promise<{ uid: string }>;
+// What the API needs from a verified Firebase ID token. `email_verified` is only
+// true once the person has clicked the link in their confirmation email.
+export type VerifiedToken = { uid: string; email_verified?: boolean };
+type VerifyToken = (token: string) => Promise<VerifiedToken>;
 
 const APP_NAME = "rihla-gemini";
 const INVALID_TOKEN_CODES = new Set([
@@ -13,7 +16,7 @@ const INVALID_TOKEN_CODES = new Set([
   "auth/id-token-expired",
 ]);
 
-export async function verifyFirebaseIdToken(token: string): Promise<{ uid: string }> {
+export async function verifyFirebaseIdToken(token: string): Promise<VerifiedToken> {
   // Read lazily, after index.ts loads dotenv. Never trust a project ID from a request.
   const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
   if (!projectId || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
@@ -40,6 +43,7 @@ export function createAiSecurity(verifyToken: VerifyToken = verifyFirebaseIdToke
     try {
       const decoded = await verifyToken(match[1]);
       res.locals.firebaseUid = decoded.uid;
+      res.locals.emailVerified = decoded.email_verified === true;
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code && INVALID_TOKEN_CODES.has(code)) {

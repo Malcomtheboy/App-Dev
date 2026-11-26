@@ -10,6 +10,8 @@ import { askGemini, isExperienceLevel, isGeminiConfigured, type ChatTurn } from 
 import { quranLabel, quranRefIsReal, splitSources, type SourceRef } from "./sources.js";
 import { createAiSecurity } from "./ai-security.js";
 import { createAdminUsersRouter } from "./admin-users.js";
+import { requireVerifiedEmail } from "./email-verification.js";
+import { corsOptions, parseTrustProxy } from "./http-config.js";
 import { detectHadithIntent, type HadithIntent } from "./hadith-intent.js";
 import { normalizeQuery, searchHadiths } from "./hadith-search.js";
 
@@ -20,8 +22,10 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Behind a proxy, tells Express how many to trust so rate limits see each real client.
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 app.use(helmet());
-app.use(cors());
+app.use(cors(corsOptions()));
 app.use(express.json());
 
 // In-memory operational stats for the admin portal's Overview page. Reset on
@@ -458,11 +462,12 @@ app.get("/api/health", (_req, res) => {
 // Firebase ID token and the caller's admins/{uid} role before every request.
 app.use("/api/admin/users", createAdminUsersRouter());
 
-// Sign-in, then plain hadith lookups from our own library, then the per-user
-// and shared Gemini limits, then Gemini itself.
+// Sign-in, then plain hadith lookups from our own library (free, so open to
+// everyone), then the confirmed-email check, then the per-user and shared
+// Gemini limits, then Gemini itself.
 const [requireUser, ...aiBudgets] = createAiSecurity();
 
-app.post("/api/ai/ask", requireUser, answerFromLibrary, ...aiBudgets, async (req, res) => {
+app.post("/api/ai/ask", requireUser, answerFromLibrary, requireVerifiedEmail(), ...aiBudgets, async (req, res) => {
   if (!isGeminiConfigured()) {
     return res.status(503).json({ error: "AI isn't configured on this server yet" });
   }
