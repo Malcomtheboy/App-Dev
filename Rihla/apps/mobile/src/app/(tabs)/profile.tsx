@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
@@ -6,7 +6,9 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { signOut } from 'firebase/auth';
+import { DeleteAccountSheet } from '@/components/delete-account-sheet';
 import { Sheet } from '@/components/sheet';
+import { VerifyEmailCard } from '@/components/verify-email-card';
 import { juzStarts } from '@/data/juz-starts';
 import { useConnectedCircle } from '@/hooks/use-connected-circle';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
@@ -21,7 +23,7 @@ import { useTheme } from '@/theme/theme-context';
 import type { ThemePreference } from '@/theme/theme-context';
 
 type IconName = keyof typeof Ionicons.glyphMap;
-type SheetKey = 'badges' | 'appearance' | 'notifications' | 'location' | 'language' | 'level' | 'circles' | 'privacy' | 'help' | 'about';
+type SheetKey = 'badges' | 'appearance' | 'notifications' | 'location' | 'language' | 'level' | 'circles' | 'privacy' | 'help' | 'about' | 'delete';
 
 type BadgeProgress = { finishedJuz1: boolean; goalCompleted: boolean; askedSomething: boolean };
 const initialBadgeProgress: BadgeProgress = { finishedJuz1: false, goalCompleted: false, askedSomething: false };
@@ -34,7 +36,7 @@ const appearanceOptions: { key: ThemePreference; label: string; icon: IconName }
 
 export default function ProfileScreen() {
   const { colors, isDark, preference, setPreference } = useTheme();
-  const { displayName, initial: avatarInitial, memberSince } = useProfile();
+  const { user, displayName, initial: avatarInitial, memberSince } = useProfile();
   const { level, setLevel } = useExperienceLevel();
   const levelTitle = levelOptions.find((option) => option.key === level)?.title ?? 'Beginner';
 
@@ -64,9 +66,9 @@ export default function ProfileScreen() {
     getProgressStats().then(setProgressStats);
 
     Promise.all([
-      AsyncStorage.getItem('rihla:lastRead'),
-      AsyncStorage.getItem('rihla:goals'),
-      AsyncStorage.getItem('rihla:conversations'),
+      userStorage.getItem('rihla:lastRead'),
+      userStorage.getItem('rihla:goals'),
+      userStorage.getItem('rihla:conversations'),
     ])
       .then(([lastReadRaw, goalsRaw, conversationsRaw]) => {
         const lastRead = lastReadRaw ? JSON.parse(lastReadRaw) : null;
@@ -165,6 +167,8 @@ export default function ProfileScreen() {
             ))}
           </View>
         </LinearGradient>
+
+        {user && <VerifyEmailCard key={user.uid} email={user.email} />}
 
         <View style={styles.sectionHeading}>
           <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Badges</Text>
@@ -279,7 +283,25 @@ export default function ProfileScreen() {
           <Ionicons name="log-out-outline" size={18} color={colors.negative} />
           <Text style={[styles.signOutText, { color: colors.negative }]}>Sign out</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Delete my account"
+          style={styles.deleteLink}
+          onPress={() => setSheet('delete')}
+        >
+          <Text style={[styles.deleteLinkText, { color: colors.textSecondary }]}>Delete account</Text>
+        </TouchableOpacity>
       </ScrollView>
+
+      <DeleteAccountSheet
+        visible={sheet === 'delete'}
+        onClose={closeSheet}
+        onDeleted={() => {
+          closeSheet();
+          router.replace('/login');
+        }}
+      />
 
       <Sheet visible={sheet === 'badges'} onClose={closeSheet} title="Badges">
         {allBadges.map((badge, index) => (
@@ -422,8 +444,11 @@ export default function ProfileScreen() {
 
       <Sheet visible={sheet === 'privacy'} onClose={closeSheet} title="Privacy & data">
         <Text style={[styles.sheetIntro, { color: colors.textSecondary }]}>
-          Your prayer log, goals, reading history and bookmarks are stored on this device. Rihla does not sell your
-          data to third parties, and the app does not collect usage analytics.
+          Your prayer log, goals, reading history, bookmarks and Ask conversations are stored on this device, separately
+          for each account. Your name and email are kept with your account. Questions you send to the Rihla Guide are
+          sent to our server and to Google&apos;s Gemini AI to write an answer. Rihla does not sell your data, and the app
+          does not collect usage analytics. You can delete your account and its data at any time from the bottom of
+          this screen.
         </Text>
       </Sheet>
 
@@ -575,6 +600,8 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   signOutText: { fontSize: 14, fontWeight: '700' },
+  deleteLink: { alignSelf: 'center', marginTop: 16, padding: 8 },
+  deleteLinkText: { fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
 
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 },
   badgeDescription: { fontSize: 12, marginTop: 3 },

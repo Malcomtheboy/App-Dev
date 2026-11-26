@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 
+import { passwordResetOutcome, type PasswordResetOutcome } from '@/services/auth-messages';
 import { auth } from '@/services/firebase';
 import { useTheme } from '@/theme/theme-context';
 
@@ -12,6 +13,29 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  const [resetNotice, setResetNotice] = useState<PasswordResetOutcome | null>(null);
+
+  // Firebase sends the email; the message never says whether the address has an account.
+  const handleForgotPassword = async () => {
+    if (isResetting) return;
+    const address = email.trim();
+    if (!address) {
+      setResetNotice({ sent: false, message: 'Type the email you signed up with first, then tap Forgot password again.' });
+      return;
+    }
+
+    setIsResetting(true);
+    setResetNotice(null);
+    try {
+      await sendPasswordResetEmail(auth, address);
+      setResetNotice(passwordResetOutcome());
+    } catch (error) {
+      setResetNotice(passwordResetOutcome(error));
+    } finally {
+      setIsResetting(false);
+    }
+  };
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -65,12 +89,22 @@ export default function LoginScreen() {
 
         <TouchableOpacity
           style={styles.forgotButton}
-          onPress={() =>
-            Alert.alert('Not available yet', 'Password reset needs a real backend, which is still being built.')
-          }
+          onPress={handleForgotPassword}
+          disabled={isResetting}
+          accessibilityRole="button"
+          accessibilityLabel="Forgot password"
         >
-          <Text style={[styles.forgotText, { color: colors.accent }]}>Forgot password?</Text>
+          <Text style={[styles.forgotText, { color: colors.accent }]}>{isResetting ? 'Sending…' : 'Forgot password?'}</Text>
         </TouchableOpacity>
+
+        {resetNotice && (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.notice, { color: resetNotice.sent ? colors.accent : colors.negative }]}
+          >
+            {resetNotice.message}
+          </Text>
+        )}
 
         <TouchableOpacity
           disabled={isSubmitting}
@@ -78,22 +112,6 @@ export default function LoginScreen() {
           style={[styles.primaryButton, { backgroundColor: colors.accent }, isSubmitting && styles.disabledButton]}
         >
           <Text style={[styles.primaryButtonText, { color: colors.accentOn }]}>{isSubmitting ? 'Logging in…' : 'Log in'}</Text>
-        </TouchableOpacity>
-
-        <View style={styles.dividerRow}>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <Text style={[styles.dividerText, { color: colors.textSecondary }]}>or</Text>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        </View>
-
-        <TouchableOpacity
-          style={[styles.googleButton, { borderColor: colors.border }]}
-          onPress={() =>
-            Alert.alert('Not available yet', 'Google sign-in needs a real backend, which is still being built.')
-          }
-        >
-          <Text style={styles.googleMark}>G</Text>
-          <Text style={[styles.googleText, { color: colors.textPrimary }]}>Continue with Google</Text>
         </TouchableOpacity>
 
         <TouchableOpacity onPress={() => router.replace('/register')} style={styles.footerButton}>
@@ -112,17 +130,12 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '700', marginBottom: 4 },
   subtitle: { fontSize: 13, marginBottom: 26 },
   input: { borderWidth: 1, borderRadius: 12, fontSize: 14, height: 52, marginBottom: 12, paddingHorizontal: 14 },
-  forgotButton: { alignSelf: 'flex-end', marginBottom: 24, marginTop: -4 },
+  forgotButton: { alignSelf: 'flex-end', marginBottom: 14, marginTop: -4 },
+  notice: { fontSize: 12.5, lineHeight: 18, marginBottom: 14 },
   forgotText: { fontSize: 12, fontWeight: '600' },
   primaryButton: { alignItems: 'center', borderRadius: 12, paddingVertical: 16 },
   disabledButton: { opacity: 0.6 },
   primaryButtonText: { fontSize: 15, fontWeight: '700' },
-  dividerRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginVertical: 22 },
-  divider: { flex: 1, height: 1 },
-  dividerText: { fontSize: 12 },
-  googleButton: { alignItems: 'center', borderRadius: 12, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', paddingVertical: 14 },
-  googleMark: { color: '#4285F4', fontSize: 16, fontWeight: '800', marginRight: 10 },
-  googleText: { fontSize: 14, fontWeight: '600' },
   footerButton: { alignSelf: 'center', marginTop: 20 },
   footerText: { fontSize: 12 },
 });

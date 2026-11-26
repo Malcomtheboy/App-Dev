@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { recordActivity } from '@/services/progress-stats';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -18,7 +18,7 @@ export default function SentencesScreen() {
   const [active, setActive] = useState<ArabicSentence | null>(null);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
+    userStorage.getItem(STORAGE_KEY)
       .then((saved) => {
         if (saved) setLearned(JSON.parse(saved));
       })
@@ -31,7 +31,7 @@ export default function SentencesScreen() {
     setLearned((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       if (!prev.includes(id)) void recordActivity();
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      userStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
   };

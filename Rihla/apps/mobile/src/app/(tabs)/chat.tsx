@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,15 +22,30 @@ import { useRouter } from 'expo-router';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
 import { useProfile } from '@/hooks/use-profile';
 import { startersFor } from '@/services/ask-starters';
-import { askAi, type AiSource } from '@/services/aiApi';
+import { askAi, type AiSource, type ChatTurn } from '@/services/aiApi';
+import { friendlyMessage, isRetryable } from '@/services/api-errors';
+import { historyOf } from '@/services/chat-history';
 import type { ThemeColors } from '@/theme/colors';
 import { useTheme } from '@/theme/theme-context';
 
 type MessageRole = 'user' | 'assistant';
-type ChatMessage = { id: string; role: MessageRole; text: string; createdAt: number; sources?: AiSource[]; via?: 'library' };
+type ChatMessage = {
+  id: string;
+  role: MessageRole;
+  text: string;
+  createdAt: number;
+  sources?: AiSource[];
+  via?: 'library';
+  failed?: boolean;
+  canRetry?: boolean;
+};
 type Conversation = { id: string; title: string; messages: ChatMessage[]; updatedAt: number };
 
 const STORAGE_KEY = 'rihla:conversations';
+
+// Shown under the message box everywhere in Ask, so it is visible while chatting too.
+const AI_DISCLAIMER =
+  'Rihla Guide is an AI and can make mistakes. It gives learning guidance, not religious rulings. Please check important answers with a qualified scholar.';
 const DRAWER_WIDTH = Math.min(300, Dimensions.get('window').width * 0.82);
 
 function now() {
@@ -69,7 +84,7 @@ export default function AskScreen() {
 
   useEffect(() => {
     let live = true;
-    AsyncStorage.getItem(STORAGE_KEY)
+    userStorage.getItem(STORAGE_KEY)
       .then((raw) => {
         if (!live || !raw) return;
         try {
@@ -88,7 +103,7 @@ export default function AskScreen() {
 
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(conversations)).catch(() => {});
+    userStorage.setItem(STORAGE_KEY, JSON.stringify(conversations)).catch(() => {});
   }, [conversations, hydrated]);
 
   const sortedConversations = useMemo(
@@ -145,14 +160,59 @@ export default function AskScreen() {
     ]);
   };
 
+  // Gets the answer to `text` and adds it to the conversation. A failure is
+  // added as a "failed" note (with its reason) instead of being thrown away, so
+  // the person sees what went wrong and can try again.
+  const requestReply = async (targetId: string, text: string, history: ChatTurn[]) => {
+    setSending(true);
+    let reply: ChatMessage;
+    try {
+      const answer = await askAi(text, history, level);
+      reply = {
+        id: newId(),
+        role: 'assistant',
+        text: answer.reply,
+        createdAt: now(),
+        ...(answer.sources.length > 0 && { sources: answer.sources }),
+        ...(answer.via && { via: answer.via }),
+      };
+    } catch (error) {
+      reply = {
+        id: newId(),
+        role: 'assistant',
+        text: friendlyMessage(error, 'an answer', { trustServer: true }),
+        createdAt: now(),
+        failed: true,
+        canRetry: isRetryable(error),
+      };
+    }
+    setConversations((prev) =>
+      prev.map((c) => (c.id === targetId ? { ...c, messages: [...c.messages, reply], updatedAt: reply.createdAt } : c)),
+    );
+    setSending(false);
+  };
+
+  // Asks again for the question just before a failed answer, which stays in place.
+  const retryReply = (failedId: string) => {
+    if (!activeConversation || sending) return;
+    const index = activeConversation.messages.findIndex((m) => m.id === failedId);
+    const question = activeConversation.messages[index - 1];
+    if (index < 1 || question?.role !== 'user') return;
+
+    setConversations((prev) =>
+      prev.map((c) => (c.id === activeConversation.id ? { ...c, messages: c.messages.filter((m) => m.id !== failedId) } : c)),
+    );
+    void requestReply(activeConversation.id, question.text, historyOf(activeConversation.messages.slice(0, index - 1)));
+  };
+
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
 
     const targetId = activeId ?? newId();
     const sentAt = now();
     const userMessage: ChatMessage = { id: newId(), role: 'user', text: trimmed, createdAt: sentAt };
-    const history = (activeConversation?.messages ?? []).map((m) => ({ role: m.role, text: m.text }));
+    const history = historyOf(activeConversation?.messages ?? []);
 
     setConversations((prev) => {
       const exists = prev.some((c) => c.id === targetId);
@@ -173,35 +233,8 @@ export default function AskScreen() {
     if (!activeId) setActiveId(targetId);
     setDraft('');
     setView('chat');
-    setSending(true);
 
-    let replyText: string;
-    let sources: AiSource[] = [];
-    let via: 'library' | undefined;
-    try {
-      const answer = await askAi(trimmed, history, level);
-      replyText = answer.reply;
-      sources = answer.sources;
-      via = answer.via;
-    } catch {
-      replyText = "Sorry, I couldn't reach the AI just now. Check your connection and try again in a moment.";
-    }
-
-    const repliedAt = now();
-    const assistantMessage: ChatMessage = {
-      id: newId(),
-      role: 'assistant',
-      text: replyText,
-      createdAt: repliedAt,
-      ...(sources.length > 0 && { sources }),
-      ...(via && { via }),
-    };
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === targetId ? { ...c, messages: [...c.messages, assistantMessage], updatedAt: repliedAt } : c,
-      ),
-    );
-    setSending(false);
+    await requestReply(targetId, trimmed, history);
   };
 
   const openSource = (source: AiSource) => {
@@ -283,9 +316,7 @@ export default function AskScreen() {
             )}
 
             <Composer value={draft} onChangeText={setDraft} onSend={() => sendMessage(draft)} colors={colors} />
-            <Text style={[styles.disclaimer, { color: colors.textTertiary }]}>
-              Rihla provides learning guidance with sources, not personal religious rulings.
-            </Text>
+            <Text style={[styles.disclaimer, { color: colors.textTertiary }]}>{AI_DISCLAIMER}</Text>
           </ScrollView>
         ) : (
           <>
@@ -339,8 +370,14 @@ export default function AskScreen() {
                 </View>
               )}
 
-              {activeConversation?.messages.map((message) => (
-                <MessageBubble key={message.id} message={message} colors={colors} onOpenSource={openSource} />
+              {activeConversation?.messages.map((message, index, all) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  colors={colors}
+                  onOpenSource={openSource}
+                  onRetry={message.failed && message.canRetry && index === all.length - 1 && !sending ? () => retryReply(message.id) : undefined}
+                />
               ))}
 
               {sending && (
@@ -357,6 +394,7 @@ export default function AskScreen() {
 
             <View style={styles.composerPad}>
               <Composer value={draft} onChangeText={setDraft} onSend={() => sendMessage(draft)} colors={colors} />
+              <Text style={[styles.disclaimer, styles.disclaimerCentered, { color: colors.textTertiary }]}>{AI_DISCLAIMER}</Text>
             </View>
           </>
         )}
@@ -424,10 +462,12 @@ function MessageBubble({
   message,
   colors,
   onOpenSource,
+  onRetry,
 }: {
   message: ChatMessage;
   colors: ThemeColors;
   onOpenSource: (source: AiSource) => void;
+  onRetry?: () => void;
 }) {
   const isUser = message.role === 'user';
   return (
@@ -445,7 +485,24 @@ function MessageBubble({
             : [styles.bubbleAssistant, { backgroundColor: colors.surface, borderColor: colors.border }],
         ]}
       >
+        {message.failed && (
+          <View style={styles.failedHead}>
+            <Ionicons name="alert-circle-outline" size={14} color={colors.negative} />
+            <Text style={[styles.failedLabel, { color: colors.negative }]}>Couldn&apos;t answer</Text>
+          </View>
+        )}
         <Text style={[styles.bubbleText, { color: isUser ? colors.accentOn : colors.textPrimary }]}>{message.text}</Text>
+        {onRetry && (
+          <TouchableOpacity
+            onPress={onRetry}
+            style={[styles.retryChip, { borderColor: colors.accent, backgroundColor: colors.accentTint }]}
+            accessibilityRole="button"
+            accessibilityLabel="Try this question again"
+          >
+            <Ionicons name="refresh" size={14} color={colors.accent} />
+            <Text style={[styles.retryChipText, { color: colors.accent }]}>Try again</Text>
+          </TouchableOpacity>
+        )}
         {!isUser && message.via === 'library' && (
           <View style={styles.libraryTag}>
             <Ionicons name="library-outline" size={12} color={colors.textTertiary} />
@@ -577,7 +634,8 @@ const styles = StyleSheet.create({
   composerPad: { paddingHorizontal: 18, paddingBottom: 100 },
   input: { flex: 1, fontSize: 14, minHeight: 50, textAlignVertical: 'top', paddingRight: 8 },
   send: { height: 38, width: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  disclaimer: { fontSize: 10, lineHeight: 15, marginTop: 10, paddingHorizontal: 3 },
+  disclaimer: { fontSize: 10.5, lineHeight: 15, marginTop: 10, paddingHorizontal: 3 },
+  disclaimerCentered: { textAlign: 'center' },
   thread: { padding: 18, paddingBottom: 12, gap: 12 },
   starterWrap: { alignItems: 'center', paddingVertical: 24, gap: 16 },
   starterTitle: { fontSize: 15, fontWeight: '700', textAlign: 'center', maxWidth: 260 },
@@ -591,6 +649,10 @@ const styles = StyleSheet.create({
   bubbleUser: { borderTopRightRadius: 6 },
   bubbleAssistant: { borderTopLeftRadius: 6, borderWidth: 1 },
   bubbleText: { fontSize: 14, lineHeight: 20, flexShrink: 1 },
+  failedHead: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 6 },
+  failedLabel: { fontSize: 11, fontWeight: '700' },
+  retryChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, marginTop: 10 },
+  retryChipText: { fontSize: 12.5, fontWeight: '700' },
   libraryTag: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10 },
   libraryTagText: { fontSize: 10.5, fontWeight: '600' },
   sources: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, gap: 7 },

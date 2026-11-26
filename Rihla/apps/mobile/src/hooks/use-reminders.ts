@@ -83,6 +83,16 @@ export function useReminders(times: PrayerTimes | null) {
       });
   }, [loaded, slots, enabledPrayers]);
 
+  // The daily verse and streak reminders are cleared when the account changes
+  // (see the root layout), so put back the ones this account has switched on.
+  const dailyVerseOn = settings.dailyVerse;
+  const streakAlertOn = settings.streakAlert;
+  useEffect(() => {
+    if (!loaded || !notificationsSupported) return;
+    if (dailyVerseOn) void scheduleDailyReminder(DAILY.dailyVerse);
+    if (streakAlertOn) void scheduleDailyReminder(DAILY.streakAlert);
+  }, [loaded, dailyVerseOn, streakAlertOn]);
+
   const update = useCallback((change: (current: ReminderSettings) => ReminderSettings) => {
     setSettings((current) => {
       const next = change(current);

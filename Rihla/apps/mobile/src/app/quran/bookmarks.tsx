@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -24,7 +24,7 @@ export default function BookmarksScreen() {
 
   const loadBookmarks = useCallback(async () => {
     try {
-      const saved = await AsyncStorage.getItem('rihla:bookmarks');
+      const saved = await userStorage.getItem('rihla:bookmarks');
       const data: Bookmark[] = saved ? JSON.parse(saved) : [];
       setBookmarks(data.sort((a, b) => b.savedAt - a.savedAt));
     } catch (e) {
@@ -44,7 +44,7 @@ export default function BookmarksScreen() {
     try {
       const updated = bookmarks.filter(b => b.verseKey !== verseKey);
       setBookmarks(updated);
-      await AsyncStorage.setItem('rihla:bookmarks', JSON.stringify(updated));
+      await userStorage.setItem('rihla:bookmarks', JSON.stringify(updated));
     } catch (e) {
       console.error('Bookmark delete error:', e);
     }

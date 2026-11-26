@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useFonts } from 'expo-font';
@@ -8,6 +8,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getQuranChapters, getRecitations, getSurahVerses, getVerseAudio } from '@/services/quranApi';
+import { friendlyMessage } from '@/services/api-errors';
 import { recordVerseRead } from '@/services/reading-log';
 import { useTheme } from '@/theme/theme-context';
 
@@ -37,6 +38,7 @@ export default function SurahScreen() {
   const [bookmarks,setBookmarks] = useState<Bookmark[]>([]);
   const [playingIndex,setPlayingIndex] = useState<number|null>(null);
   const [audioLoading,setAudioLoading] = useState(false);
+  const [audioError,setAudioError] = useState('');
   const [reciters,setReciters] = useState<Reciter[]>([{ id:'7', name:'Mishari Alafasy' }]);
   const [reciter,setReciter] = useState<Reciter>({ id:'7', name:'Mishari Alafasy' });
   const [reciterOpen,setReciterOpen] = useState(false);
@@ -55,8 +57,8 @@ export default function SurahScreen() {
     try {
       const data = await getSurahVerses(surahId);
       setVerses(data.verses ?? data);
-    } catch {
-      setError('Could not load this Surah. Check your connection and try again.');
+    } catch (e) {
+      setError(friendlyMessage(e, 'this Surah'));
     } finally { setLoading(false); }
 
     try {
@@ -67,7 +69,7 @@ export default function SurahScreen() {
 
   const loadBookmarks = useCallback(async () => {
     try {
-      const saved = await AsyncStorage.getItem('rihla:bookmarks');
+      const saved = await userStorage.getItem('rihla:bookmarks');
       setBookmarks(saved ? JSON.parse(saved) : []);
     } catch(e) { console.error('Bookmark load error:',e); }
   },[]);
@@ -86,7 +88,7 @@ export default function SurahScreen() {
   
         setReciters(list);
   
-        const saved = await AsyncStorage.getItem('rihla:reciter');
+        const saved = await userStorage.getItem('rihla:reciter');
         const savedReciter = saved ? JSON.parse(saved) : null;
   
         setReciter(
@@ -128,7 +130,7 @@ export default function SurahScreen() {
     const v = verses[index]; if (!v) return;
     try {
       const updatedAt = timestamp();
-      await AsyncStorage.setItem('rihla:lastRead',JSON.stringify({
+      await userStorage.setItem('rihla:lastRead',JSON.stringify({
         surahId, surahName:chapter?.nameSimple ?? `Surah ${surahId}`,
         verseKey:v.verseKey, ayah:index+1, updatedAt
       }));
@@ -150,7 +152,7 @@ export default function SurahScreen() {
             translation:cleanTranslation(v), savedAt:timestamp()
           }];
       setBookmarks(updated);
-      await AsyncStorage.setItem('rihla:bookmarks',JSON.stringify(updated));
+      await userStorage.setItem('rihla:bookmarks',JSON.stringify(updated));
     } catch(e) { console.error('Bookmark error:',e); }
   };
 
@@ -159,11 +161,14 @@ export default function SurahScreen() {
 
     try {
       setAudioLoading(true);
+      setAudioError('');
 
       const url = await getVerseAudio(v.verseKey, reciterId);
-      console.log('RECITER:', reciterId, 'URL:', url);
 
-      if (!url) return;
+      if (!url) {
+        setAudioError('No recording is available for this verse with this reciter.');
+        return;
+      }
 
       player.pause();
       player.replace(url);
@@ -171,7 +176,7 @@ export default function SurahScreen() {
 
       setTimeout(() => player.play(), 100);
 
-      await AsyncStorage.setItem('rihla:lastRead', JSON.stringify({
+      await userStorage.setItem('rihla:lastRead', JSON.stringify({
         surahId,
         surahName: chapter?.nameSimple ?? `Surah ${surahId}`,
         verseKey: v.verseKey,
@@ -180,11 +185,11 @@ export default function SurahScreen() {
       }));
       void recordVerseRead(v.verseKey);
     } catch(e) {
-      console.error('Audio error:', e);
+      setAudioError(friendlyMessage(e, 'the recitation'));
     } finally {
       setAudioLoading(false);
     }
-  }, [player, verses, surahId, chapter, reciter.id]);
+  }, [player, verses, surahId, chapter, reciter.id, setAudioError]);
 
   useEffect(() => {
     if (!status.didJustFinish || playingIndex===null) return;
@@ -223,7 +228,7 @@ export default function SurahScreen() {
     setReciter(r);
     setReciterOpen(false);
   
-    await AsyncStorage.setItem('rihla:reciter',JSON.stringify(r));
+    await userStorage.setItem('rihla:reciter',JSON.stringify(r));
   
     if (playingIndex!==null)
       playAyah(playingIndex,r.id);
@@ -418,6 +423,16 @@ export default function SurahScreen() {
         </View>
       )}
 
+      {!!audioError && (
+        <View style={[s.audioError,{backgroundColor:colors.surface,borderColor:colors.border}]} accessibilityRole="alert">
+          <Ionicons name="volume-mute-outline" size={18} color={colors.negative}/>
+          <Text style={[s.audioErrorText,{color:colors.textPrimary}]}>{audioError}</Text>
+          <TouchableOpacity onPress={()=>setAudioError('')} hitSlop={10} accessibilityLabel="Dismiss">
+            <Ionicons name="close" size={17} color={colors.textTertiary}/>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {playingIndex!==null && (
         <View style={[s.player,{backgroundColor:colors.surface,borderColor:colors.border}]}>
           <View style={s.playerInfo}>
@@ -489,6 +504,8 @@ const s=StyleSheet.create({
   content:{paddingHorizontal:18,paddingBottom:140,paddingTop:8},
   center:{flex:1,alignItems:'center',justifyContent:'center',padding:28},
   loading:{marginTop:12,fontSize:14},
+  audioError:{position:'absolute',left:16,right:16,bottom:96,flexDirection:'row',alignItems:'center',gap:10,borderWidth:1,borderRadius:16,paddingHorizontal:14,paddingVertical:12},
+  audioErrorText:{flex:1,fontSize:12.5,lineHeight:18},
   errorTitle:{fontSize:20,fontWeight:'700',marginTop:14},
   errorText:{fontSize:14,textAlign:'center',marginTop:8,lineHeight:21},
   retry:{paddingHorizontal:22,paddingVertical:11,borderRadius:12,marginTop:18},

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
@@ -13,7 +13,7 @@ export function useConnectedCircle() {
   const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
+    userStorage.getItem(STORAGE_KEY)
       .then((saved) => {
         if (saved) setCircleState(JSON.parse(saved));
       })
@@ -25,7 +25,7 @@ export function useConnectedCircle() {
   const addMember = useCallback((name: string) => {
     setCircleState((prev) => {
       const next = [...prev, name];
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      userStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
   }, []);

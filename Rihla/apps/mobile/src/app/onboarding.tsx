@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PENDING_LEVEL_KEY } from '@/services/experience-level';
 import { useTheme } from '@/theme/theme-context';
 
 type Level = 'new' | 'beginner' | 'advanced';
@@ -23,7 +24,7 @@ export default function OnboardingScreen() {
   const handleContinue = async () => {
     if (selected) {
       try {
-        await AsyncStorage.setItem('rihla:experienceLevel', selected);
+        await AsyncStorage.setItem(PENDING_LEVEL_KEY, selected);
       } catch {
         // Not critical — onboarding still proceeds without it being saved.
       }

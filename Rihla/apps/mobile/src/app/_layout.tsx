@@ -1,8 +1,10 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from '@/services/firebase';
+import { cancelAllReminders } from '@/services/notifications';
+import { shouldClearReminders } from '@/services/storage-scope';
 import { ThemeProvider } from '@/theme/theme-context';
 
 void SplashScreen.preventAutoHideAsync();
@@ -16,7 +18,20 @@ export default function RootLayout() {
     void SplashScreen.hideAsync();
   }, []);
 
-  useEffect(() => onAuthStateChanged(auth, setUser), []);
+  // Reminders are scheduled on the phone, so they must not outlive the account
+  // that set them: clear them on sign-out and when another account signs in.
+  // (Each account's own reminders are re-scheduled from its saved settings.)
+  const lastUid = useRef<string | null | undefined>(undefined);
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (next) => {
+        const nextUid = next?.uid ?? null;
+        if (shouldClearReminders(lastUid.current, nextUid)) void cancelAllReminders();
+        lastUid.current = nextUid;
+        setUser(next);
+      }),
+    []
+  );
 
   useEffect(() => {
     if (user === undefined) return;

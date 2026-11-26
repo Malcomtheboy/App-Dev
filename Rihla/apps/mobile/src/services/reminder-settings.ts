@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import type { Prayer } from './prayer-log';
 
 const KEY = 'rihla:reminderSettings';
@@ -17,7 +17,7 @@ export const defaultReminderSettings: ReminderSettings = {
 
 export async function loadReminderSettings(): Promise<ReminderSettings> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    const raw = await userStorage.getItem(KEY);
     if (!raw) return defaultReminderSettings;
     const saved = JSON.parse(raw);
     return {
@@ -32,7 +32,7 @@ export async function loadReminderSettings(): Promise<ReminderSettings> {
 
 export async function saveReminderSettings(settings: ReminderSettings): Promise<void> {
   try {
-    await AsyncStorage.setItem(KEY, JSON.stringify(settings));
+    await userStorage.setItem(KEY, JSON.stringify(settings));
   } catch {
     // Best-effort — the scheduled notification itself still exists on the device.
   }

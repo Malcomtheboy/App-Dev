@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { addDays, dateKey } from './date-key';
 import { recordActivity } from './progress-stats';
 
@@ -8,7 +8,7 @@ type ReadingLog = Record<string, string[]>; // dateKey -> distinct verseKeys rea
 
 async function readLog(): Promise<ReadingLog> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    const raw = await userStorage.getItem(KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -24,7 +24,7 @@ export async function recordVerseRead(verseKey: string): Promise<void> {
     const day = new Set(log[key] ?? []);
     day.add(verseKey);
     log[key] = [...day];
-    await AsyncStorage.setItem(KEY, JSON.stringify(log));
+    await userStorage.setItem(KEY, JSON.stringify(log));
     void recordActivity();
   } catch {
     // Best-effort — worst case this read doesn't count toward the weekly total.

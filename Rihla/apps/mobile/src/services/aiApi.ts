@@ -1,24 +1,7 @@
-import Constants from 'expo-constants';
 import { auth } from './firebase';
 import type { ExperienceLevel } from './experience-level';
-
-// Same host-detection trick as quranApi.ts and hadithApi.ts — see there for why.
-function resolveApiUrl(): string {
-  const envUrl = process.env.EXPO_PUBLIC_API_URL;
-  if (envUrl) return envUrl;
-
-  const hostUri =
-    Constants.expoConfig?.hostUri ??
-    (Constants as unknown as { manifest2?: { extra?: { expoClient?: { hostUri?: string } } } }).manifest2?.extra
-      ?.expoClient?.hostUri;
-
-  const host = hostUri?.split(':')[0];
-  if (host && host !== '') return `http://${host}:3000`;
-
-  return 'http://localhost:3000';
-}
-
-const API_URL = resolveApiUrl();
+import { ApiError } from './api-errors';
+import { API_URL, apiJson } from './http';
 
 export type ChatTurn = { role: 'user' | 'assistant'; text: string };
 
@@ -31,37 +14,67 @@ export type AiSource =
 // rather than written by the AI (so it cost no AI request).
 export type AiAnswer = { reply: string; sources: AiSource[]; via?: 'library' };
 
+// Gemini can be slow (the server may retry once on a busy model), so the AI
+// gets longer than ordinary calls before we give up.
+const AI_TIMEOUT_MS = 45_000;
+
+// A new ID token (it carries the "email confirmed" flag), but only when Firebase
+// says the address is confirmed. Null when it isn't, or when we can't tell.
+async function refreshedTokenIfVerified(user: NonNullable<typeof auth.currentUser>): Promise<string | null> {
+  try {
+    await user.reload();
+    return user.emailVerified ? await user.getIdToken(true) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function askAi(message: string, history: ChatTurn[] = [], level?: ExperienceLevel): Promise<AiAnswer> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Sign in to use the AI.');
+  if (!user) throw new ApiError('auth', undefined, 'Sign in to use the AI.');
   if (!__DEV__ && !API_URL.startsWith('https://')) {
-    throw new Error('A secure AI connection is not configured.');
+    throw new ApiError('server', undefined, 'A secure AI connection is not configured.');
   }
 
   // Firebase refreshes expired tokens automatically; never persist a separate token copy.
-  const token = await user.getIdToken();
-  const response = await fetch(`${API_URL}/api/ai/ask`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ message, history, level }),
+  const token = await user.getIdToken().catch(() => {
+    throw new ApiError('offline');
   });
 
-  const data = await response.json().catch(() => null);
+  const post = (idToken: string) =>
+    apiJson<{ reply?: unknown; sources?: unknown; via?: unknown }>(
+      '/api/ai/ask',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ message, history, level }),
+      },
+      AI_TIMEOUT_MS
+    );
 
-  if (!response.ok) {
-    throw new Error(data?.error ?? 'Could not get a response from the AI right now');
+  let data: Awaited<ReturnType<typeof post>>;
+  try {
+    data = await post(token);
+  } catch (error) {
+    // 403 means the server doesn't see a confirmed email. If the person has
+    // confirmed it since this login token was issued, a fresh token fixes that,
+    // so try once more with one before telling them to confirm.
+    if (!(error instanceof ApiError) || error.status !== 403) throw error;
+    const fresh = await refreshedTokenIfVerified(user);
+    if (!fresh) throw error;
+    data = await post(fresh);
   }
 
-  if (typeof data?.reply !== 'string') {
-    throw new Error('AI response was empty');
+  if (typeof data.reply !== 'string') {
+    throw new ApiError('server', undefined, 'The AI sent an empty answer. Please try again.');
   }
 
   return {
     reply: data.reply,
-    sources: Array.isArray(data.sources) ? data.sources : [],
+    sources: Array.isArray(data.sources) ? (data.sources as AiSource[]) : [],
     ...(data.via === 'library' && { via: 'library' as const }),
   };
 }

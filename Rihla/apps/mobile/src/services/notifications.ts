@@ -93,6 +93,17 @@ export async function cancelReminder(id: string): Promise<void> {
   }
 }
 
+// Removes every scheduled notification on this device. Used when the signed-in
+// account changes, so one person's reminders never ring for the next.
+export async function cancelAllReminders(): Promise<void> {
+  if (!notificationsSupported) return;
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Nothing to cancel, or the OS refused — nothing more we can do here.
+  }
+}
+
 // A single, immediate "well done" style notification — used when a goal is completed.
 export async function sendCelebration(title: string, body: string): Promise<void> {
   if (!notificationsSupported) return;

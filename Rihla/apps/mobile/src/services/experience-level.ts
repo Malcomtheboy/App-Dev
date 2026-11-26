@@ -1,9 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { userStorage } from './user-storage';
+
 export type ExperienceLevel = 'new' | 'beginner' | 'advanced';
 
-// Same key the onboarding screen writes to.
+// Saved per account.
 export const LEVEL_KEY = 'rihla:experienceLevel';
+
+// Onboarding runs before anyone has signed in, so its choice is parked here (a
+// device-level key) and handed to the first account that loads its level.
+export const PENDING_LEVEL_KEY = 'rihla:pendingExperienceLevel';
 
 export const levelOptions: { key: ExperienceLevel; title: string; subtitle: string }[] = [
   { key: 'new', title: 'New Muslim / revert', subtitle: "I'm new to the faith and want to learn the basics." },
@@ -17,7 +23,18 @@ export function parseExperienceLevel(value: string | null): ExperienceLevel {
 
 export async function loadExperienceLevel(): Promise<ExperienceLevel> {
   try {
-    return parseExperienceLevel(await AsyncStorage.getItem(LEVEL_KEY));
+    const saved = await userStorage.getItem(LEVEL_KEY);
+    if (saved !== null) return parseExperienceLevel(saved);
+
+    // Nothing saved for this account yet: take over the level chosen in onboarding.
+    const pending = await AsyncStorage.getItem(PENDING_LEVEL_KEY);
+    if (pending === null) return 'beginner';
+    const level = parseExperienceLevel(pending);
+    if (await userStorage.signedIn()) {
+      await userStorage.setItem(LEVEL_KEY, level);
+      await AsyncStorage.removeItem(PENDING_LEVEL_KEY);
+    }
+    return level;
   } catch {
     return 'beginner';
   }
@@ -25,7 +42,7 @@ export async function loadExperienceLevel(): Promise<ExperienceLevel> {
 
 export async function saveExperienceLevel(level: ExperienceLevel): Promise<void> {
   try {
-    await AsyncStorage.setItem(LEVEL_KEY, level);
+    await userStorage.setItem(LEVEL_KEY, level);
   } catch {
     // Best-effort — the choice just won't survive a restart.
   }

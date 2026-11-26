@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -130,7 +130,7 @@ export default function ProgressScreen() {
   useFocusEffect(useCallback(() => { loadWatchlist(); }, [loadWatchlist]));
 
   useEffect(() => {
-    AsyncStorage.getItem(GOALS_KEY)
+    userStorage.getItem(GOALS_KEY)
       .then((saved) => {
         if (saved) setGoals(JSON.parse(saved));
       })
@@ -139,7 +139,7 @@ export default function ProgressScreen() {
 
   useEffect(() => {
     if (!goalsLoaded) return;
-    AsyncStorage.setItem(GOALS_KEY, JSON.stringify(goals)).catch(() => {});
+    userStorage.setItem(GOALS_KEY, JSON.stringify(goals)).catch(() => {});
   }, [goals, goalsLoaded]);
 
   const markGoalDone = (goal: Goal) => {

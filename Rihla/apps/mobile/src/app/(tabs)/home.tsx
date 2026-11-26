@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
@@ -55,7 +55,7 @@ export default function HomeScreen() {
 
   const loadLastRead = useCallback(async () => {
     try {
-      const saved = await AsyncStorage.getItem('rihla:lastRead');
+      const saved = await userStorage.getItem('rihla:lastRead');
       setLastRead(saved ? JSON.parse(saved) : null);
     } catch (e) {
       console.error('Last Read:', e);

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { addDays, dateKey } from './date-key';
 
 const LOG_KEY = 'rihla:prayerLog';
@@ -11,7 +11,7 @@ type PrayerLog = Record<string, DayLog>;
 
 async function readLog(): Promise<PrayerLog> {
   try {
-    const raw = await AsyncStorage.getItem(LOG_KEY);
+    const raw = await userStorage.getItem(LOG_KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -30,7 +30,7 @@ export async function markPrayerDone(prayer: Prayer, onTime: boolean): Promise<v
   const log = await readLog();
   const key = dateKey(new Date());
   log[key] = { ...log[key], [prayer]: { completedAt: Date.now(), onTime } };
-  await AsyncStorage.setItem(LOG_KEY, JSON.stringify(log));
+  await userStorage.setItem(LOG_KEY, JSON.stringify(log));
 }
 
 export async function unmarkPrayerDone(prayer: Prayer): Promise<void> {
@@ -38,7 +38,7 @@ export async function unmarkPrayerDone(prayer: Prayer): Promise<void> {
   const key = dateKey(new Date());
   if (log[key]?.[prayer]) {
     delete log[key][prayer];
-    await AsyncStorage.setItem(LOG_KEY, JSON.stringify(log));
+    await userStorage.setItem(LOG_KEY, JSON.stringify(log));
   }
 }
 

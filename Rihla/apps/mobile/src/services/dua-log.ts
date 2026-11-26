@@ -1,11 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { addDays, dateKey } from './date-key';
 
 const KEY = 'rihla:duaDates';
 
 async function readDates(): Promise<Set<string>> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    const raw = await userStorage.getItem(KEY);
     return new Set<string>(raw ? JSON.parse(raw) : []);
   } catch {
     return new Set();
@@ -20,7 +20,7 @@ export async function isDuaDoneToday(): Promise<boolean> {
 export async function markDuaDone(): Promise<void> {
   const dates = await readDates();
   dates.add(dateKey(new Date()));
-  await AsyncStorage.setItem(KEY, JSON.stringify([...dates]));
+  await userStorage.setItem(KEY, JSON.stringify([...dates]));
 }
 
 // % of days in [weekStart, weekStart + daysElapsed) marked done.

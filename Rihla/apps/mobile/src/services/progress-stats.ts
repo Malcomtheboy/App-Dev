@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { dateKey } from './date-key';
 import { computeLevel, computeStreak } from './stats-math';
 
@@ -13,12 +13,12 @@ function today() {
 // For lighter engagement like reading a verse or learning a letter.
 export async function recordActivity(): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(DATES_KEY);
+    const raw = await userStorage.getItem(DATES_KEY);
     const dates: string[] = raw ? JSON.parse(raw) : [];
     const todayKey = dateKey(today());
     if (!dates.includes(todayKey)) {
       dates.push(todayKey);
-      await AsyncStorage.setItem(DATES_KEY, JSON.stringify(dates));
+      await userStorage.setItem(DATES_KEY, JSON.stringify(dates));
     }
   } catch {
     // Best-effort — worst case today doesn't count toward the streak.
@@ -30,9 +30,9 @@ export async function recordActivity(): Promise<void> {
 export async function recordCompletion(): Promise<void> {
   await recordActivity();
   try {
-    const rawCount = await AsyncStorage.getItem(COMPLETIONS_KEY);
+    const rawCount = await userStorage.getItem(COMPLETIONS_KEY);
     const count = rawCount ? Number(rawCount) : 0;
-    await AsyncStorage.setItem(COMPLETIONS_KEY, String(count + 1));
+    await userStorage.setItem(COMPLETIONS_KEY, String(count + 1));
   } catch {
     // Best-effort — worst case this one action doesn't count toward the level.
   }
@@ -42,9 +42,9 @@ export async function recordCompletion(): Promise<void> {
 // stays, since other activity may have happened on it.
 export async function undoCompletion(): Promise<void> {
   try {
-    const rawCount = await AsyncStorage.getItem(COMPLETIONS_KEY);
+    const rawCount = await userStorage.getItem(COMPLETIONS_KEY);
     const count = rawCount ? Number(rawCount) : 0;
-    await AsyncStorage.setItem(COMPLETIONS_KEY, String(Math.max(0, count - 1)));
+    await userStorage.setItem(COMPLETIONS_KEY, String(Math.max(0, count - 1)));
   } catch {
     // Best-effort.
   }
@@ -55,8 +55,8 @@ export type ProgressStats = { streak: number; level: number; completions: number
 export async function getProgressStats(): Promise<ProgressStats> {
   try {
     const [rawDates, rawCount] = await Promise.all([
-      AsyncStorage.getItem(DATES_KEY),
-      AsyncStorage.getItem(COMPLETIONS_KEY),
+      userStorage.getItem(DATES_KEY),
+      userStorage.getItem(COMPLETIONS_KEY),
     ]);
     const dates = new Set<string>(rawDates ? JSON.parse(rawDates) : []);
     const completions = rawCount ? Number(rawCount) : 0;

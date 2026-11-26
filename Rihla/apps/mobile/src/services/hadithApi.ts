@@ -1,22 +1,4 @@
-import Constants from 'expo-constants';
-
-// Same host-detection trick as quranApi.ts — see there for why.
-function resolveApiUrl(): string {
-  const envUrl = process.env.EXPO_PUBLIC_API_URL;
-  if (envUrl) return envUrl;
-
-  const hostUri =
-    Constants.expoConfig?.hostUri ??
-    (Constants as unknown as { manifest2?: { extra?: { expoClient?: { hostUri?: string } } } }).manifest2?.extra
-      ?.expoClient?.hostUri;
-
-  const host = hostUri?.split(':')[0];
-  if (host && host !== '') return `http://${host}:3000`;
-
-  return 'http://localhost:3000';
-}
-
-const API_URL = resolveApiUrl();
+import { apiJson } from './http';
 
 export type HadithCollection = { key: string; name: string };
 export type HadithSection = { number: number; title: string; hadithCount: number; firstHadith: number; lastHadith: number };
@@ -26,26 +8,22 @@ export type HadithSectionDetail = { number: number; title: string; hadiths: Hadi
 export type HadithHit = { collection: string; collectionName: string; number: number; section: number; excerpt: string };
 export type HadithSearchResult = { query: string; total: number; results: HadithHit[] };
 
+// The first request for a collection makes the server download and cache it
+// (Bukhari is large), so these get a longer allowance than ordinary calls.
+const FIRST_LOAD_MS = 40_000;
+
 export async function searchHadith(query: string): Promise<HadithSearchResult> {
-  const response = await fetch(`${API_URL}/api/hadith/search?q=${encodeURIComponent(query)}`);
-  if (!response.ok) throw new Error('Could not search Hadith');
-  return response.json();
+  return apiJson<HadithSearchResult>(`/api/hadith/search?q=${encodeURIComponent(query)}`, {}, FIRST_LOAD_MS);
 }
 
 export async function getHadithCollections(): Promise<HadithCollection[]> {
-  const response = await fetch(`${API_URL}/api/hadith/collections`);
-  if (!response.ok) throw new Error('Could not fetch Hadith collections');
-  return response.json();
+  return apiJson<HadithCollection[]>('/api/hadith/collections');
 }
 
 export async function getHadithSections(collection: string): Promise<HadithSection[]> {
-  const response = await fetch(`${API_URL}/api/hadith/${collection}/sections`);
-  if (!response.ok) throw new Error('Could not fetch Hadith sections');
-  return response.json();
+  return apiJson<HadithSection[]>(`/api/hadith/${collection}/sections`, {}, FIRST_LOAD_MS);
 }
 
 export async function getHadithSection(collection: string, sectionNumber: number): Promise<HadithSectionDetail> {
-  const response = await fetch(`${API_URL}/api/hadith/${collection}/sections/${sectionNumber}`);
-  if (!response.ok) throw new Error('Could not fetch Hadith section');
-  return response.json();
+  return apiJson<HadithSectionDetail>(`/api/hadith/${collection}/sections/${sectionNumber}`, {}, FIRST_LOAD_MS);
 }

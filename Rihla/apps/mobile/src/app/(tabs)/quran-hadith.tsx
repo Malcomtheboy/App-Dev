@@ -1,13 +1,15 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { juzStarts } from '@/data/juz-starts';
+import { ErrorState, LoadingState } from '@/components/state-view';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
+import { friendlyMessage } from '@/services/api-errors';
 import { searchHadith, type HadithHit, type HadithSearchResult } from '@/services/hadithApi';
 import { getQuranChapters } from '@/services/quranApi';
 import { useTheme } from '@/theme/theme-context';
@@ -49,8 +51,9 @@ export default function LearnScreen() {
   // Hadith search runs on the server over the full text of every collection;
   // wait for a pause in typing before asking, and ignore answers to older queries.
   const [hadithSearch, setHadithSearch] = useState<
-    { query: string; status: 'loading' | 'done' | 'error'; data?: HadithSearchResult } | null
+    { query: string; status: 'loading' | 'done' | 'error'; data?: HadithSearchResult; error?: unknown } | null
   >(null);
+  const [hadithAttempt, setHadithAttempt] = useState(0);
   const hadithQuery = tab === 'hadith' ? search.trim() : '';
 
   useEffect(() => {
@@ -59,10 +62,10 @@ export default function LearnScreen() {
       setHadithSearch({ query: hadithQuery, status: 'loading' });
       searchHadith(hadithQuery)
         .then((data) => setHadithSearch((cur) => (cur?.query === hadithQuery ? { query: hadithQuery, status: 'done', data } : cur)))
-        .catch(() => setHadithSearch((cur) => (cur?.query === hadithQuery ? { query: hadithQuery, status: 'error' } : cur)));
+        .catch((error) => setHadithSearch((cur) => (cur?.query === hadithQuery ? { query: hadithQuery, status: 'error', error } : cur)));
     }, 400);
     return () => clearTimeout(id);
-  }, [hadithQuery]);
+  }, [hadithQuery, hadithAttempt]);
 
   const hadithState = hadithQuery.length >= 3 && hadithSearch?.query === hadithQuery ? hadithSearch : null;
 
@@ -77,17 +80,29 @@ export default function LearnScreen() {
       },
     });
 
+  // The list is "loading" until it arrives or fails, so an offline start shows
+  // an error with a way to retry instead of an empty "No Surahs found".
+  const [chaptersError, setChaptersError] = useState<unknown>(null);
+  const [chaptersAttempt, setChaptersAttempt] = useState(0);
+
   useEffect(() => {
+    let live = true;
     getQuranChapters()
-      .then(data => {
-        setChapters(data);
-      })
-      .catch(e => console.error('Quran API:', e));
-  }, []);
+      .then((data) => live && setChapters(data))
+      .catch((error) => live && setChaptersError(error));
+    return () => {
+      live = false;
+    };
+  }, [chaptersAttempt]);
+
+  const retryChapters = () => {
+    setChaptersError(null);
+    setChaptersAttempt((n) => n + 1);
+  };
 
   const loadLastRead = useCallback(async () => {
     try {
-      const saved = await AsyncStorage.getItem('rihla:lastRead');
+      const saved = await userStorage.getItem('rihla:lastRead');
       setLastRead(saved ? JSON.parse(saved) : null);
     } catch (e) {
       console.error('Last Read:', e);
@@ -420,6 +435,12 @@ export default function LearnScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
+            ) : chapters.length === 0 ? (
+              chaptersError ? (
+                <ErrorState error={chaptersError} message={friendlyMessage(chaptersError, 'the Surah list')} onRetry={retryChapters} />
+              ) : (
+                <LoadingState label="Loading the Surahs…" />
+              )
             ) : (
               <View style={s.empty}>
                 <Ionicons name="search-outline" size={26} color={colors.textTertiary} />
@@ -436,16 +457,14 @@ export default function LearnScreen() {
             {hadithQuery.length < 3 ? (
               <Text style={[s.hint, { color: colors.textSecondary }]}>Type at least 3 letters to search every hadith.</Text>
             ) : !hadithState || hadithState.status === 'loading' ? (
-              <View style={s.empty}>
-                <ActivityIndicator color={colors.accent} />
-                <Text style={[s.hint, { color: colors.textSecondary }]}>Searching the collections…</Text>
-              </View>
+              <LoadingState label="Searching the collections…" compact />
             ) : hadithState.status === 'error' ? (
-              <View style={s.empty}>
-                <Ionicons name="cloud-offline-outline" size={26} color={colors.textTertiary} />
-                <Text style={[s.emptyTitle, { color: colors.textPrimary }]}>Couldn&apos;t search</Text>
-                <Text style={[s.hint, { color: colors.textSecondary }]}>Check your connection and try again.</Text>
-              </View>
+              <ErrorState
+                error={hadithState.error}
+                message={friendlyMessage(hadithState.error, 'the search')}
+                onRetry={() => setHadithAttempt((n) => n + 1)}
+                compact
+              />
             ) : hadithState.data && hadithState.data.results.length === 0 ? (
               <View style={s.empty}>
                 <Ionicons name="search-outline" size={26} color={colors.textTertiary} />
