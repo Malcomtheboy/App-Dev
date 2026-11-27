@@ -20,7 +20,7 @@ function TabIcon({
 
   return (
     <View style={styles.item}>
-      <Ionicons name={focused ? activeIcon : inactiveIcon} size={21} color={color} />
+      <Ionicons name={focused ? activeIcon : inactiveIcon} size={21} color={typeof color === 'number' ? undefined : color ?? undefined} />
       <View style={[styles.dot, focused && { backgroundColor: colors.accent }]} />
     </View>
   );
@@ -102,8 +102,6 @@ export default function TabsLayout() {
           ),
         }}
       />
-      <Tabs.Screen name="qibla" options={{ href: null }} />
-      <Tabs.Screen name="prayer-times" options={{ href: null }} />
     </Tabs>
   );
 }

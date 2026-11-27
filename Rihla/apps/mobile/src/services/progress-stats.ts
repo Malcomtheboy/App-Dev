@@ -1,67 +1,33 @@
-import { userStorage } from '@/services/user-storage';
+import { collection, doc, getDocs, increment, setDoc } from 'firebase/firestore';
+import { auth, db } from './firebase';
 import { dateKey } from './date-key';
-import { computeLevel, computeStreak } from './stats-math';
+import { summarizeActivity } from './activity-math';
 
-const DATES_KEY = 'rihla:activityDates';
-const COMPLETIONS_KEY = 'rihla:totalCompletions';
-
-function today() {
-  return new Date();
+function activityDay() {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in to save your progress.');
+  return doc(db, 'users', uid, 'activityDays', dateKey(new Date()));
 }
 
-// Marks today as an "active" day for the streak, without touching the level.
-// For lighter engagement like reading a verse or learning a letter.
+// Firestore queues writes while the app remains open offline. Counts are stored
+// per day, and atomic increments prevent different devices overwriting each other.
 export async function recordActivity(): Promise<void> {
-  try {
-    const raw = await userStorage.getItem(DATES_KEY);
-    const dates: string[] = raw ? JSON.parse(raw) : [];
-    const todayKey = dateKey(today());
-    if (!dates.includes(todayKey)) {
-      dates.push(todayKey);
-      await userStorage.setItem(DATES_KEY, JSON.stringify(dates));
-    }
-  } catch {
-    // Best-effort — worst case today doesn't count toward the streak.
-  }
+  await setDoc(activityDay(), { active: true }, { merge: true });
 }
 
-// Call this once per finished action (a goal tap, a prayer checked off, a dua
-// done). Records today as active and bumps the lifetime count behind the level.
 export async function recordCompletion(): Promise<void> {
-  await recordActivity();
-  try {
-    const rawCount = await userStorage.getItem(COMPLETIONS_KEY);
-    const count = rawCount ? Number(rawCount) : 0;
-    await userStorage.setItem(COMPLETIONS_KEY, String(count + 1));
-  } catch {
-    // Best-effort — worst case this one action doesn't count toward the level.
-  }
+  await setDoc(activityDay(), { active: true, completions: increment(1) }, { merge: true });
 }
 
-// Undoes one completion (e.g. a prayer un-checked by mistake). The active day
-// stays, since other activity may have happened on it.
 export async function undoCompletion(): Promise<void> {
-  try {
-    const rawCount = await userStorage.getItem(COMPLETIONS_KEY);
-    const count = rawCount ? Number(rawCount) : 0;
-    await userStorage.setItem(COMPLETIONS_KEY, String(Math.max(0, count - 1)));
-  } catch {
-    // Best-effort.
-  }
+  await setDoc(activityDay(), { completions: increment(-1) }, { merge: true });
 }
 
 export type ProgressStats = { streak: number; level: number; completions: number };
 
 export async function getProgressStats(): Promise<ProgressStats> {
-  try {
-    const [rawDates, rawCount] = await Promise.all([
-      userStorage.getItem(DATES_KEY),
-      userStorage.getItem(COMPLETIONS_KEY),
-    ]);
-    const dates = new Set<string>(rawDates ? JSON.parse(rawDates) : []);
-    const completions = rawCount ? Number(rawCount) : 0;
-    return { streak: computeStreak(dates, today()), level: computeLevel(completions), completions };
-  } catch {
-    return { streak: 0, level: 1, completions: 0 };
-  }
+  const uid = auth.currentUser?.uid;
+  if (!uid) return { streak: 0, level: 1, completions: 0 };
+  const snapshot = await getDocs(collection(db, 'users', uid, 'activityDays'));
+  return summarizeActivity(snapshot.docs.map(item => ({ ...item.data(), date: item.id })), new Date());
 }

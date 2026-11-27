@@ -15,6 +15,8 @@ import { useExperienceLevel } from '@/hooks/use-experience-level';
 import { levelOptions } from '@/services/experience-level';
 import { usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useProfile } from '@/hooks/use-profile';
+import { useQuranLibrary } from '@/hooks/use-quran-library';
+import { usePrayerGoals } from '@/hooks/use-prayer-goals';
 import { useReminders, type ReminderResult } from '@/hooks/use-reminders';
 import { PRAYERS } from '@/services/prayer-log';
 import { auth } from '@/services/firebase';
@@ -38,6 +40,8 @@ export default function ProfileScreen() {
   const { colors, isDark, preference, setPreference } = useTheme();
   const { user, displayName, initial: avatarInitial, memberSince } = useProfile();
   const { level, setLevel } = useExperienceLevel();
+  const { lastRead } = useQuranLibrary();
+  const { goals } = usePrayerGoals();
   const levelTitle = levelOptions.find((option) => option.key === level)?.title ?? 'Beginner';
 
   const [sheet, setSheet] = useState<SheetKey | null>(null);
@@ -63,19 +67,20 @@ export default function ProfileScreen() {
   };
 
   useFocusEffect(useCallback(() => {
-    getProgressStats().then(setProgressStats);
+    const uid = auth.currentUser?.uid;
+    getProgressStats().then(value => {
+      if (auth.currentUser?.uid === uid) setProgressStats(value);
+    }).catch(() => {
+      if (auth.currentUser?.uid === uid) Alert.alert('Progress unavailable', 'Check your connection and try again.');
+    });
 
     Promise.all([
-      userStorage.getItem('rihla:lastRead'),
-      userStorage.getItem('rihla:goals'),
       userStorage.getItem('rihla:conversations'),
     ])
-      .then(([lastReadRaw, goalsRaw, conversationsRaw]) => {
-        const lastRead = lastReadRaw ? JSON.parse(lastReadRaw) : null;
+      .then(([conversationsRaw]) => {
         const [juz2Surah, juz2Ayah] = juzStarts[1];
         const finishedJuz1 = !!lastRead && (lastRead.surahId > juz2Surah || (lastRead.surahId === juz2Surah && lastRead.ayah >= juz2Ayah));
 
-        const goals = goalsRaw ? JSON.parse(goalsRaw) : [];
         const goalCompleted = Array.isArray(goals) && goals.some((g: { current: number; target: number }) => g.current >= g.target);
 
         const conversations = conversationsRaw ? JSON.parse(conversationsRaw) : [];
@@ -84,7 +89,7 @@ export default function ProfileScreen() {
         setBadgeProgress({ finishedJuz1, goalCompleted, askedSomething });
       })
       .catch(() => {});
-  }, []));
+  }, [lastRead, goals]));
 
   const stats: { label: string; value: string }[] = [
     { label: 'Day streak', value: String(progressStats.streak).padStart(2, '0') },
@@ -233,7 +238,7 @@ export default function ProfileScreen() {
             <View style={[styles.itemIcon, { backgroundColor: colors.iconCircle, borderColor: colors.iconBorder }]}>
               <Ionicons name="school-outline" size={16} color={colors.textSecondary} />
             </View>
-            <Text style={[styles.groupLabel, { color: colors.textPrimary }]}>Experience level</Text>
+            <Text style={[styles.groupLabel, { color: colors.textPrimary }]}>Learning preference</Text>
             <Text style={[styles.groupValue, { color: colors.textSecondary }]} numberOfLines={1}>{levelTitle}</Text>
             <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
           </TouchableOpacity>
@@ -392,7 +397,7 @@ export default function ProfileScreen() {
         <Text style={[styles.footnote, { color: colors.textTertiary }]}>More languages, including Norwegian, are on the way.</Text>
       </Sheet>
 
-      <Sheet visible={sheet === 'level'} onClose={closeSheet} title="Experience level">
+      <Sheet visible={sheet === 'level'} onClose={closeSheet} title="Learning preference">
         <Text style={[styles.sheetIntro, { color: colors.textSecondary }]}>
           Shapes what Rihla suggests, how Learn is ordered, and how the Guide words its answers.
         </Text>
@@ -444,11 +449,8 @@ export default function ProfileScreen() {
 
       <Sheet visible={sheet === 'privacy'} onClose={closeSheet} title="Privacy & data">
         <Text style={[styles.sheetIntro, { color: colors.textSecondary }]}>
-          Your prayer log, goals, reading history, bookmarks and Ask conversations are stored on this device, separately
-          for each account. Your name and email are kept with your account. Questions you send to the Rihla Guide are
-          sent to our server and to Google&apos;s Gemini AI to write an answer. Rihla does not sell your data, and the app
-          does not collect usage analytics. You can delete your account and its data at any time from the bottom of
-          this screen.
+          Your Quran bookmarks and last reading position are stored with your account. Your prayers and goals are also stored with your account. Arabic progress and activity are also stored with your account. Rihla does not sell your
+          data to third parties, and the app does not collect usage analytics.
         </Text>
       </Sheet>
 

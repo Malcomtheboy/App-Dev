@@ -5,15 +5,15 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { PENDING_LEVEL_KEY } from '@/services/experience-level';
 import { useTheme } from '@/theme/theme-context';
+import { LEVEL_KEY } from '@/services/experience-level';
 
 type Level = 'new' | 'beginner' | 'advanced';
 
 const options: { key: Level; icon: keyof typeof Ionicons.glyphMap; title: string; subtitle: string }[] = [
-  { key: 'new', icon: 'sparkles-outline', title: 'New Muslim / revert', subtitle: "I'm new to the faith and want to learn the basics." },
-  { key: 'beginner', icon: 'leaf-outline', title: 'Beginner', subtitle: 'I know a little and want to build on it.' },
-  { key: 'advanced', icon: 'ribbon-outline', title: 'Advanced', subtitle: 'I want to go deeper.' },
+  { key: 'new', icon: 'sparkles-outline', title: 'Learn the basics', subtitle: 'Start with foundational topics at your own pace.' },
+  { key: 'beginner', icon: 'leaf-outline', title: 'Build on what I know', subtitle: 'Grow your knowledge and practice.' },
+  { key: 'advanced', icon: 'ribbon-outline', title: 'Explore in depth', subtitle: 'Explore topics and sources in more detail.' },
 ];
 
 export default function OnboardingScreen() {
@@ -24,7 +24,7 @@ export default function OnboardingScreen() {
   const handleContinue = async () => {
     if (selected) {
       try {
-        await AsyncStorage.setItem(PENDING_LEVEL_KEY, selected);
+        await AsyncStorage.setItem(LEVEL_KEY, selected);
       } catch {
         // Not critical — onboarding still proceeds without it being saved.
       }
@@ -49,7 +49,7 @@ export default function OnboardingScreen() {
         </View>
 
         <Text style={[styles.title, { color: colors.textPrimary }]}>Welcome to Rihla</Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Where does your journey start?</Text>
+        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>How would you like to learn?</Text>
 
         {options.map((option) => (
           <TouchableOpacity

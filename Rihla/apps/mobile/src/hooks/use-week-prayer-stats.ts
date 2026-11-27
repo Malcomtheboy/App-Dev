@@ -1,49 +1,21 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useMemo } from 'react';
 import { addDays, daysElapsedThisWeek, startOfWeek } from '@/services/date-key';
-import { getDailyPrayerCounts, PRAYERS } from '@/services/prayer-log';
+import { getDailyPrayerCounts, PRAYERS, type PrayerLog } from '@/services/prayer-log';
 import { weekRate } from '@/services/stats-math';
 
-export type WeekPrayerStats = {
-  counts: number[]; // prayers checked off, Monday..Sunday
-  todayIndex: number; // 0 = Monday
-  score: number; // % of prayers done out of those possible so far this week
-  delta: number | null; // score minus last week's final score, in points; null if last week has no data
-};
-
-const empty: WeekPrayerStats = { counts: [0, 0, 0, 0, 0, 0, 0], todayIndex: 0, score: 0, delta: null };
-
-function rate(counts: number[], days: number) {
-  return weekRate(counts, days, PRAYERS.length);
-}
-
-// Shared by Home and Progress so their weekly charts always agree.
-export function useWeekPrayerStats() {
-  const [stats, setStats] = useState<WeekPrayerStats>(empty);
-
-  const refresh = useCallback(async () => {
+export function useWeekPrayerStats(log: PrayerLog) {
+  return useMemo(() => {
     const now = new Date();
     const weekStart = startOfWeek(now);
     const elapsed = daysElapsedThisWeek(now);
-    const [thisWeek, lastWeek] = await Promise.all([
-      getDailyPrayerCounts(weekStart, 7),
-      getDailyPrayerCounts(addDays(weekStart, -7), 7),
-    ]);
-    const score = rate(thisWeek, elapsed);
-    const lastWeekHasData = lastWeek.some((count) => count > 0);
-    setStats({
-      counts: thisWeek,
+    const counts = getDailyPrayerCounts(log, weekStart, 7);
+    const lastWeek = getDailyPrayerCounts(log, addDays(weekStart, -7), 7);
+    const score = weekRate(counts, elapsed, PRAYERS.length);
+    return {
+      counts,
       todayIndex: elapsed - 1,
       score,
-      delta: lastWeekHasData ? score - rate(lastWeek, 7) : null,
-    });
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      refresh();
-    }, [refresh])
-  );
-
-  return { ...stats, refresh };
+      delta: lastWeek.some(count => count > 0) ? score - weekRate(lastWeek, 7, PRAYERS.length) : null,
+    };
+  }, [log]);
 }

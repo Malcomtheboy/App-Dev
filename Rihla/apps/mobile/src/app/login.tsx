@@ -3,6 +3,8 @@ import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'reac
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LEVEL_KEY } from '@/services/experience-level';
 
 import { passwordResetOutcome, type PasswordResetOutcome } from '@/services/auth-messages';
 import { auth } from '@/services/firebase';
@@ -46,6 +48,7 @@ export default function LoginScreen() {
     setIsSubmitting(true);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
+      await AsyncStorage.removeItem(LEVEL_KEY).catch(() => {});
       router.replace('/home');
     } catch (error) {
       const code = error instanceof Error ? error.message : '';

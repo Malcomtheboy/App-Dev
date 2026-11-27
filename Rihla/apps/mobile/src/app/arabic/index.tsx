@@ -1,25 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { arabicLevels as levels, getArabicProgress } from '@/services/arabic-progress';
+import { arabicLevels as levels } from '@/services/arabic-progress';
+import { useArabicProgress } from '@/hooks/use-arabic-progress';
 import { useTheme } from '@/theme/theme-context';
 
 export default function ArabicHubScreen() {
   const { colors } = useTheme();
   const router = useRouter();
-  const [progress, setProgress] = useState<Record<string, number>>({});
-
-  const loadProgress = useCallback(() => {
-    getArabicProgress().then(setProgress);
-  }, []);
-
-  useFocusEffect(loadProgress);
+  const { items, ready, error, offline } = useArabicProgress();
+  const progress = Object.fromEntries(Object.entries(items).map(([key, value]) => [key, value.length]));
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      {!!error && <Text style={{ color: colors.negative, paddingHorizontal: 18 }}>{error}</Text>}
+      {offline && <Text style={{ color: colors.textSecondary, paddingHorizontal: 18 }}>Waiting to sync Arabic progress.</Text>}
+      {!ready && !error && <Text style={{ color: colors.textSecondary, paddingHorizontal: 18 }}>Loading progress…</Text>}
       <View style={s.header}>
         <TouchableOpacity
           onPress={() => router.back()}

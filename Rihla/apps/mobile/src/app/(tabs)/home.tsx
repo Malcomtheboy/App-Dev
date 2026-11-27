@@ -1,4 +1,3 @@
-import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
@@ -8,12 +7,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Sheet } from '@/components/sheet';
 import { usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
+import { useQuranLibrary } from '@/hooks/use-quran-library';
 import { useProfile } from '@/hooks/use-profile';
 import { useReminders } from '@/hooks/use-reminders';
 import { useWeekPrayerStats } from '@/hooks/use-week-prayer-stats';
-import { arabicLevels, getArabicProgress } from '@/services/arabic-progress';
+import { usePrayerGoals } from '@/hooks/use-prayer-goals';
+import { dateKey } from '@/services/date-key';
+import { auth } from '@/services/firebase';
+import { arabicLevels } from '@/services/arabic-progress';
+import { useArabicProgress } from '@/hooks/use-arabic-progress';
 import { isDuaDoneToday, markDuaDone } from '@/services/dua-log';
-import { getTodayLog, markPrayerDone, PRAYERS, unmarkPrayerDone, type Prayer } from '@/services/prayer-log';
+import { markPrayerDone, PRAYERS, unmarkPrayerDone, type Prayer } from '@/services/prayer-log';
 import { recordCompletion, undoCompletion } from '@/services/progress-stats';
 import { buildSuggestion, nextArabicStep } from '@/services/suggestions';
 import { formatClock, formatCountdown } from '@/services/time-format';
@@ -34,72 +38,60 @@ const duaOfTheDay = {
 
 type IconName = keyof typeof Ionicons.glyphMap;
 type SheetKey = 'notifications' | 'lesson' | 'dua';
-type LastRead = { surahId: number; surahName: string; verseKey: string; ayah: number; updatedAt: number };
 
 export default function HomeScreen() {
   const { colors } = useTheme();
   const { times, now } = usePrayerTimes();
   const { initial } = useProfile();
   const { level } = useExperienceLevel();
-  const [arabicProgress, setArabicProgress] = useState<Record<string, number>>({});
-  const week = useWeekPrayerStats();
+  const { items: arabicItems } = useArabicProgress();
+  const arabicProgress = Object.fromEntries(Object.entries(arabicItems).map(([key, items]) => [key, items.length]));
+  const { log, error: prayerError, offline: prayerOffline } = usePrayerGoals();
+  const week = useWeekPrayerStats(log);
   const { settings: reminderSettings, setDaily } = useReminders(times);
   const [promoDismissed, setPromoDismissed] = useState(false);
   const promoVisible = !promoDismissed && !reminderSettings.dailyVerse;
   const [sheet, setSheet] = useState<SheetKey | null>(null);
   const closeSheet = () => setSheet(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [lastRead, setLastRead] = useState<LastRead | null>(null);
-  const [todayLog, setTodayLog] = useState<Partial<Record<Prayer, { completedAt: number; onTime: boolean }>>>({});
+  const { lastRead } = useQuranLibrary();
+  const todayLog = log[dateKey(new Date())] ?? {};
   const [duaDone, setDuaDone] = useState(false);
 
-  const loadLastRead = useCallback(async () => {
-    try {
-      const saved = await userStorage.getItem('rihla:lastRead');
-      setLastRead(saved ? JSON.parse(saved) : null);
-    } catch (e) {
-      console.error('Last Read:', e);
-    }
-  }, []);
-
   const loadToday = useCallback(async () => {
-    const [log, dua, arabic] = await Promise.all([getTodayLog(), isDuaDoneToday(), getArabicProgress()]);
-    setTodayLog(log);
+    const dua = await isDuaDoneToday();
     setDuaDone(dua);
-    setArabicProgress(arabic);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadLastRead();
       loadToday();
-    }, [loadLastRead, loadToday])
+    }, [loadToday])
   );
 
   const prayerTimeFor: Record<Prayer, Date | null> = times
     ? { Fajr: times.fajr, Dhuhr: times.dhuhr, Asr: times.asr, Maghrib: times.maghrib, Isha: times.isha }
     : { Fajr: null, Dhuhr: null, Asr: null, Maghrib: null, Isha: null };
 
-  const togglePrayer = async (prayer: Prayer) => {
-    if (todayLog[prayer]) {
-      await unmarkPrayerDone(prayer);
-      void undoCompletion();
-    } else {
-      void recordCompletion();
-      const start = prayerTimeFor[prayer];
-      const idx = PRAYERS.indexOf(prayer);
-      const nextStart = prayerTimeFor[PRAYERS[idx + 1]];
-      const end = nextStart ?? new Date(new Date().setHours(23, 59, 59, 999));
-      const now = new Date();
-      const onTime = !!start && now >= start && now < end;
-      await markPrayerDone(prayer, onTime);
-    }
-    await Promise.all([loadToday(), week.refresh()]);
+  const togglePrayer = (prayer: Prayer) => {
+    const uid = auth.currentUser?.uid;
+    const wasDone = !!todayLog[prayer];
+    const start = prayerTimeFor[prayer];
+    const idx = PRAYERS.indexOf(prayer);
+    const nextStart = prayerTimeFor[PRAYERS[idx + 1]];
+    const end = nextStart ?? new Date(new Date().setHours(23, 59, 59, 999));
+    const now = new Date();
+    const onTime = !!start && now >= start && now < end;
+    const write = wasDone ? unmarkPrayerDone(prayer) : markPrayerDone(prayer, onTime);
+    void write.then(() => {
+      if (uid && auth.currentUser?.uid === uid) return wasDone ? undoCompletion() : recordCompletion();
+    })
+      .catch(() => Alert.alert('Prayer not saved', 'Check your connection and try again.'));
   };
 
   const handleMarkDua = async () => {
     await markDuaDone();
-    void recordCompletion();
+    void recordCompletion().catch(() => Alert.alert('Activity not saved', 'Check your connection and try again.'));
     setDuaDone(true);
   };
 
@@ -171,8 +163,29 @@ export default function HomeScreen() {
         </View>
 
         <Text style={[styles.kicker, { color: colors.accent }]}>{formatDayKicker(new Date())}</Text>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>Your day, in balance.</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{level === 'new' ? 'Your journey, at your pace.' : level === 'advanced' ? 'Explore and reflect.' : 'Your day, in balance.'}</Text>
 
+        {level === 'new' && (
+        <TouchableOpacity
+          style={[styles.lesson, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow, marginBottom: 16 }]}
+          onPress={() => router.push(suggestion.href as any)}
+          accessibilityRole="button"
+          accessibilityLabel={suggestion.title}
+        >
+          <View style={[styles.lessonBadge, { backgroundColor: colors.accentTint, borderColor: colors.accent }]}>
+            <Ionicons name={suggestion.icon} size={20} color={colors.accent} />
+          </View>
+          <View style={styles.lessonText}>
+            <Text style={[styles.lessonOverline, { color: colors.textTertiary }]}>SUGGESTED FOR YOU</Text>
+            <Text style={[styles.lessonTitle, { color: colors.textPrimary }]}>{suggestion.title}</Text>
+            <Text style={[styles.lessonSub, { color: colors.textSecondary }]}>{suggestion.subtitle}</Text>
+          </View>
+          <Ionicons name="arrow-forward" size={18} color={colors.textTertiary} />
+        </TouchableOpacity>
+        )}
+
+        {!!prayerError && <Text style={{ color: colors.negative, marginBottom: 12 }}>{prayerError}</Text>}
+        {prayerOffline && <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>Offline: keep the app open until your prayers sync.</Text>}
         <LinearGradient
           colors={colors.heroGradient as [string, string, string]}
           start={{ x: 0, y: 0 }}
@@ -262,6 +275,7 @@ export default function HomeScreen() {
           ))}
         </View>
 
+        {level !== 'new' && (
         <TouchableOpacity
           style={[styles.lesson, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow, marginTop: 22 }]}
           onPress={() => router.push(suggestion.href as any)}
@@ -278,6 +292,7 @@ export default function HomeScreen() {
           </View>
           <Ionicons name="arrow-forward" size={18} color={colors.textTertiary} />
         </TouchableOpacity>
+        )}
 
         <View style={styles.sectionHeading}>
           <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>This week</Text>

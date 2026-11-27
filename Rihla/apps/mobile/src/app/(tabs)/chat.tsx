@@ -79,7 +79,7 @@ export default function AskScreen() {
   const [view, setView] = useState<'list' | 'chat'>('list');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const slide = useSharedValue(0);
 
   useEffect(() => {

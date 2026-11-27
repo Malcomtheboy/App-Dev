@@ -1,4 +1,3 @@
-import { userStorage } from '@/services/user-storage';
 import type { Ionicons } from '@expo/vector-icons';
 import { arabicLetters } from '@/data/arabic-letters';
 import { arabicSentences } from '@/data/arabic-sentences';
@@ -56,15 +55,3 @@ export const arabicLevels: ArabicLevel[] = [
     storageKey: 'rihla:learnedArabicSentences',
   },
 ];
-
-// How many items are marked learned in each level.
-export async function getArabicProgress(): Promise<Record<string, number>> {
-  const entries = await Promise.all(
-    arabicLevels.map((level) =>
-      userStorage.getItem(level.storageKey)
-        .then((saved) => [level.key, saved ? (JSON.parse(saved) as number[]).length : 0] as const)
-        .catch(() => [level.key, 0] as const)
-    )
-  );
-  return Object.fromEntries(entries);
-}
