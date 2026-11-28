@@ -38,7 +38,7 @@ export default function RootLayout() {
 
     const currentRoute = segments[0];
     const isInTabs = currentRoute === '(tabs)' || currentRoute === 'home' || currentRoute === 'quran-hadith' || currentRoute === 'chat'
-      || currentRoute === 'progress' || currentRoute === 'profile' || currentRoute === 'qibla' || currentRoute === 'prayer-times';
+      || currentRoute === 'progress' || currentRoute === 'profile' || currentRoute === 'qibla' || currentRoute === 'prayer-times' || currentRoute === 'start-here';
     const isAuthRoute = !currentRoute || currentRoute === 'login' || currentRoute === 'register' || currentRoute === 'onboarding';
 
     if (!user && isInTabs) {
@@ -56,6 +56,7 @@ export default function RootLayout() {
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="start-here" />
         <Stack.Screen name="qibla" />
         <Stack.Screen name="prayer-times" />
       </Stack>

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -60,6 +60,14 @@ export default function ProgressScreen() {
   const week = useWeekPrayerStats(log);
   const [goalBusy, setGoalBusy] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState<ShortcutKey | null>(null);
+  const { openGoal } = useLocalSearchParams<{ openGoal?: string }>();
+  const router = useRouter();
+  useFocusEffect(useCallback(() => {
+    if (openGoal === '1') {
+      setActiveSheet('goal');
+      router.setParams({ openGoal: undefined });
+    }
+  }, [openGoal, router]));
   const closeSheet = () => setActiveSheet(null);
 
   const [goalName, setGoalName] = useState('');

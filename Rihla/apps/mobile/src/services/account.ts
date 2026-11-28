@@ -8,7 +8,7 @@ import { clearUserStorage } from './user-storage';
 
 // Deleting a Firestore parent does not delete its subcollections. Keep this
 // list updated whenever another user-owned Firestore collection is introduced.
-const USER_COLLECTIONS = ['bookmarks', 'quran', 'goals', 'prayerDays', 'settings', 'arabicProgress', 'activityDays'] as const;
+const USER_COLLECTIONS = ['bookmarks', 'quran', 'goals', 'prayerDays', 'settings', 'arabicProgress', 'activityDays', 'startHere'] as const;
 
 async function deleteUserCollection(uid: string, name: string): Promise<void> {
   const ref = collection(db, 'users', uid, name);

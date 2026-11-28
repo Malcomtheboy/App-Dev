@@ -167,6 +167,12 @@ export default function LearnScreen() {
           A quiet place to learn, reflect and return.
         </Text>
 
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/start-here')} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
+          <Ionicons name="sparkles-outline" size={16} color={colors.accent} />
+          <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12 }}>Explore the essentials</Text>
+          <Ionicons name="arrow-forward" size={14} color={colors.accent} />
+        </TouchableOpacity>
+
         <View style={[s.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           {(['quran', 'hadith'] as const).map(x => (
             <TouchableOpacity

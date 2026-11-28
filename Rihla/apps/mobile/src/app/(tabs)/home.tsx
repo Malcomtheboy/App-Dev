@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Sheet } from '@/components/sheet';
-import { usePrayerTimes } from '@/hooks/use-prayer-times';
+import { calculationMethods, usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
 import { useQuranLibrary } from '@/hooks/use-quran-library';
 import { useProfile } from '@/hooks/use-profile';
@@ -20,6 +20,7 @@ import { isDuaDoneToday, markDuaDone } from '@/services/dua-log';
 import { markPrayerDone, PRAYERS, unmarkPrayerDone, type Prayer } from '@/services/prayer-log';
 import { recordCompletion, undoCompletion } from '@/services/progress-stats';
 import { buildSuggestion, nextArabicStep } from '@/services/suggestions';
+import { getDailySuggestion } from '@/services/daily-suggestions';
 import { formatClock, formatCountdown } from '@/services/time-format';
 import { useTheme } from '@/theme/theme-context';
 
@@ -41,19 +42,18 @@ type SheetKey = 'notifications' | 'lesson' | 'dua';
 
 export default function HomeScreen() {
   const { colors } = useTheme();
-  const { times, now } = usePrayerTimes();
+  const { times, now, nextPrayer, place, method, loading: prayerTimesLoading, message: prayerTimesMessage, jumuah } = usePrayerTimes();
   const { initial } = useProfile();
   const { level } = useExperienceLevel();
   const { items: arabicItems } = useArabicProgress();
   const arabicProgress = Object.fromEntries(Object.entries(arabicItems).map(([key, items]) => [key, items.length]));
   const { log, error: prayerError, offline: prayerOffline } = usePrayerGoals();
   const week = useWeekPrayerStats(log);
-  const { settings: reminderSettings, setDaily } = useReminders(times);
+  const { settings: reminderSettings, loaded: remindersLoaded, setDaily } = useReminders(times);
   const [promoDismissed, setPromoDismissed] = useState(false);
-  const promoVisible = !promoDismissed && !reminderSettings.dailyVerse;
+  const promoVisible = remindersLoaded && !promoDismissed && !reminderSettings.dailyVerse;
   const [sheet, setSheet] = useState<SheetKey | null>(null);
   const closeSheet = () => setSheet(null);
-  const [searchQuery, setSearchQuery] = useState('');
   const { lastRead } = useQuranLibrary();
   const todayLog = log[dateKey(new Date())] ?? {};
   const [duaDone, setDuaDone] = useState(false);
@@ -79,7 +79,7 @@ export default function HomeScreen() {
     const start = prayerTimeFor[prayer];
     const idx = PRAYERS.indexOf(prayer);
     const nextStart = prayerTimeFor[PRAYERS[idx + 1]];
-    const end = nextStart ?? new Date(new Date().setHours(23, 59, 59, 999));
+    const end = prayer === 'Fajr' && times ? times.sunrise : nextStart ?? new Date(new Date().setHours(23, 59, 59, 999));
     const now = new Date();
     const onTime = !!start && now >= start && now < end;
     const write = wasDone ? unmarkPrayerDone(prayer) : markPrayerDone(prayer, onTime);
@@ -105,11 +105,12 @@ export default function HomeScreen() {
   };
 
   const suggestion = buildSuggestion(level, nextArabicStep(arabicLevels, arabicProgress));
+  const dailySuggestion = getDailySuggestion(now);
 
   const prayersCompletedToday = PRAYERS.filter((p) => todayLog[p]).length;
 
-  const nextKey = times?.nextPrayer(now);
-  const nextTime = times && nextKey && nextKey !== 'none' ? times.timeForPrayer(nextKey) : null;
+  const nextKey = nextPrayer?.name;
+  const nextTime = nextPrayer?.time;
   const notifications: { title: string; time: string; icon: IconName }[] = [];
   if (nextTime && nextKey) {
     notifications.push({
@@ -121,18 +122,12 @@ export default function HomeScreen() {
   if (!duaDone) notifications.push({ title: "Today's dua isn't marked yet", time: 'Tap Dua to read it', icon: 'hand-left-outline' });
   if (lastRead) notifications.push({ title: `Continue ${lastRead.surahName}`, time: `Ayah ${lastRead.ayah}`, icon: 'book-outline' });
 
-  const runSearch = () => {
-    const query = searchQuery.trim();
-    if (!query) return;
-    router.push({ pathname: '/(tabs)/quran-hadith', params: { q: query } });
-    setSearchQuery('');
-  };
-
   const actions: { icon: IconName; label: string; featured?: boolean }[] = [
-    { icon: 'time-outline', label: 'Prayer\ntimes', featured: true },
+    { icon: 'time-outline', label: 'Prayer\ntimes' },
     { icon: 'book-outline', label: 'Quran' },
+    { icon: 'compass-outline', label: 'Qibla', featured: true },
     { icon: 'hand-left-outline', label: 'Dua' },
-    { icon: 'compass-outline', label: 'Qibla' },
+    { icon: 'sparkles-outline', label: 'Start\nhere' },
   ];
 
   return (
@@ -141,18 +136,6 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={[styles.avatar, { backgroundColor: colors.accentTint, borderColor: colors.accent }]}>
             <Text style={[styles.avatarText, { color: colors.accent }]}>{initial}</Text>
-          </View>
-          <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Ionicons name="search" size={16} color={colors.textTertiary} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              onSubmitEditing={runSearch}
-              placeholder="Search Rihla"
-              placeholderTextColor={colors.textTertiary}
-              returnKeyType="search"
-              style={[styles.searchText, styles.searchInput, { color: colors.textPrimary }]}
-            />
           </View>
           <TouchableOpacity
             style={[styles.headerIcon, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -165,24 +148,27 @@ export default function HomeScreen() {
         <Text style={[styles.kicker, { color: colors.accent }]}>{formatDayKicker(new Date())}</Text>
         <Text style={[styles.title, { color: colors.textPrimary }]}>{level === 'new' ? 'Your journey, at your pace.' : level === 'advanced' ? 'Explore and reflect.' : 'Your day, in balance.'}</Text>
 
-        {level === 'new' && (
         <TouchableOpacity
           style={[styles.lesson, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow, marginBottom: 16 }]}
-          onPress={() => router.push(suggestion.href as any)}
+          onPress={() => {
+            if (dailySuggestion.key === 'goal') router.push({ pathname: '/(tabs)/progress', params: { openGoal: '1' } });
+            else if (dailySuggestion.key === 'dua') setSheet('dua');
+            else if (dailySuggestion.key === 'ask') router.push('/(tabs)/chat');
+            else router.push('/(tabs)/progress');
+          }}
           accessibilityRole="button"
-          accessibilityLabel={suggestion.title}
+          accessibilityLabel={dailySuggestion.title}
         >
           <View style={[styles.lessonBadge, { backgroundColor: colors.accentTint, borderColor: colors.accent }]}>
-            <Ionicons name={suggestion.icon} size={20} color={colors.accent} />
+            <Ionicons name={dailySuggestion.icon} size={20} color={colors.accent} />
           </View>
           <View style={styles.lessonText}>
             <Text style={[styles.lessonOverline, { color: colors.textTertiary }]}>SUGGESTED FOR YOU</Text>
-            <Text style={[styles.lessonTitle, { color: colors.textPrimary }]}>{suggestion.title}</Text>
-            <Text style={[styles.lessonSub, { color: colors.textSecondary }]}>{suggestion.subtitle}</Text>
+            <Text style={[styles.lessonTitle, { color: colors.textPrimary }]}>{dailySuggestion.title}</Text>
+            <Text style={[styles.lessonSub, { color: colors.textSecondary }]}>{dailySuggestion.subtitle}</Text>
           </View>
           <Ionicons name="arrow-forward" size={18} color={colors.textTertiary} />
         </TouchableOpacity>
-        )}
 
         {!!prayerError && <Text style={{ color: colors.negative, marginBottom: 12 }}>{prayerError}</Text>}
         {prayerOffline && <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>Offline: keep the app open until your prayers sync.</Text>}
@@ -195,19 +181,35 @@ export default function HomeScreen() {
           <Ionicons name="moon-outline" size={72} color="rgba(255,255,255,0.07)" style={styles.heroEmblem} />
           <View style={styles.heroTop}>
             <Text style={styles.heroLabel}>PRAYER MOMENTUM</Text>
-            <View style={styles.liveChip}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveChipText}>LIVE</Text>
-            </View>
+            <TouchableOpacity style={styles.heroSettings} onPress={() => router.push('/prayer-times')} accessibilityRole="button" accessibilityLabel="Prayer times and settings">
+              <Ionicons name="options-outline" size={15} color="#FFFFFF" />
+              <Text style={styles.heroSettingsText}>Settings</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.heroNumber}>
-            {prayersCompletedToday}<Text style={styles.heroSlash}> / {PRAYERS.length}</Text>
-          </Text>
-          <Text style={styles.heroCaption}>prayers completed today · tap to check off</Text>
+          <View style={styles.nextCard}>
+            <View style={styles.nextCardHeading}>
+              <Text style={styles.nextOverline}>NEXT PRAYER{nextPrayer?.tomorrow ? ' · TOMORROW' : ''}</Text>
+              <Ionicons name="time-outline" size={19} color="rgba(255,255,255,0.8)" />
+            </View>
+            {nextPrayer ? (
+              <>
+                <View style={styles.nextMain}>
+                  <Text style={styles.nextName}>{nextPrayer.name.charAt(0).toUpperCase()}{nextPrayer.name.slice(1)}</Text>
+                  <Text style={styles.nextTime}>{formatClock(nextPrayer.time)}</Text>
+                </View>
+                <Text style={styles.heroLocation}>In {formatCountdown(nextPrayer.time.getTime() - now.getTime())} · updates automatically</Text>
+              </>
+            ) : <Text style={styles.heroNext}>{prayerTimesLoading ? 'Finding prayer times…' : prayerTimesMessage ?? 'Prayer times unavailable'}</Text>}
+            <Text style={styles.heroLocation}>{place ?? 'Location unavailable'} · {calculationMethods.find((item) => item.key === method)?.label}</Text>
+            {now.getDay() === 5 && <Text style={styles.heroLocation}>{jumuah ? `Jumu’ah · ${jumuah} (your saved mosque time)` : 'Jumu’ah: add your mosque time in settings'}</Text>}
+          </View>
+          <View style={styles.progressHeading}>
+            <View><Text style={styles.progressTitle}>Your prayers today</Text><Text style={styles.heroCaption}>Tap a prayer to check it off</Text></View>
+            <Text style={styles.progressCount}>{prayersCompletedToday}<Text style={styles.progressTotal}> / {PRAYERS.length}</Text></Text>
+          </View>
           <View style={styles.prayerDots}>
             {PRAYERS.map((prayer) => {
               const done = !!todayLog[prayer];
-              const isNext = !done && PRAYERS.findIndex((p) => !todayLog[p]) === PRAYERS.indexOf(prayer);
               return (
                 <TouchableOpacity
                   key={prayer}
@@ -215,8 +217,9 @@ export default function HomeScreen() {
                   onPress={() => togglePrayer(prayer)}
                   accessibilityRole="button"
                   accessibilityLabel={`Mark ${prayer} ${done ? 'not done' : 'done'}`}
+                  accessibilityState={{ checked: done }}
                 >
-                  <View style={[styles.dot, done ? styles.dotDone : isNext ? styles.dotNext : styles.dotTodo]} />
+                  <View style={[styles.prayerCheck, done && styles.prayerCheckDone]}>{done && <Ionicons name="checkmark" size={16} color="#07563e" />}</View>
                   <Text style={styles.dotLabel}>{prayer}</Text>
                 </TouchableOpacity>
               );
@@ -225,16 +228,8 @@ export default function HomeScreen() {
         </LinearGradient>
 
         {promoVisible && (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={enableDailyReminder}
-            style={[styles.promo, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}
-            accessibilityRole="button"
-            accessibilityLabel="Set a daily reminder"
-          >
-            <TouchableOpacity style={styles.promoClose} onPress={() => setPromoDismissed(true)} accessibilityLabel="Dismiss">
-              <Ionicons name="close" size={15} color={colors.textTertiary} />
-            </TouchableOpacity>
+          <View style={[styles.promo, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
+            <TouchableOpacity style={styles.promoAction} activeOpacity={0.85} onPress={enableDailyReminder} accessibilityRole="button" accessibilityLabel="Set a daily Quran reminder">
             <View style={[styles.promoIcon, { backgroundColor: colors.accentTint }]}>
               <Ionicons name="sparkles-outline" size={17} color={colors.accent} />
             </View>
@@ -244,7 +239,11 @@ export default function HomeScreen() {
                 Tap to set a daily reminder so you never miss a page.
               </Text>
             </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.promoClose} onPress={() => setPromoDismissed(true)} accessibilityRole="button" accessibilityLabel="Dismiss reminder suggestion">
+              <Ionicons name="close" size={19} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
         )}
 
         <View style={styles.quickRow}>
@@ -257,6 +256,7 @@ export default function HomeScreen() {
                 else if (action.label === 'Prayer\ntimes') router.push('/prayer-times');
                 else if (action.label === 'Quran') router.push('/(tabs)/quran-hadith');
                 else if (action.label === 'Dua') setSheet('dua');
+                else if (action.label === 'Start\nhere') router.push('/start-here');
               }}
               accessibilityRole="button"
               accessibilityLabel={action.label.replace('\n', ' ')}
@@ -286,7 +286,7 @@ export default function HomeScreen() {
             <Ionicons name={suggestion.icon} size={20} color={colors.accent} />
           </View>
           <View style={styles.lessonText}>
-            <Text style={[styles.lessonOverline, { color: colors.textTertiary }]}>SUGGESTED FOR YOU</Text>
+            <Text style={[styles.lessonOverline, { color: colors.textTertiary }]}>KEEP LEARNING</Text>
             <Text style={[styles.lessonTitle, { color: colors.textPrimary }]}>{suggestion.title}</Text>
             <Text style={[styles.lessonSub, { color: colors.textSecondary }]}>{suggestion.subtitle}</Text>
           </View>
@@ -419,21 +419,9 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: { padding: 18, paddingBottom: 120 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   avatarText: { fontSize: 13, fontWeight: '700' },
-  search: {
-    height: 38,
-    flex: 1,
-    borderRadius: 20,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 13,
-  },
-  searchText: { fontSize: 13 },
-  searchInput: { flex: 1, padding: 0 },
   headerIcon: { height: 38, width: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 30 },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -1, marginTop: 7, marginBottom: 22 },
@@ -449,32 +437,33 @@ const styles = StyleSheet.create({
   heroEmblem: { position: 'absolute', top: -10, right: -6 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4, color: 'rgba(255,255,255,0.75)' },
-  liveChip: {
-    flexDirection: 'row',
-    gap: 5,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 20,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-  liveDot: { height: 5, width: 5, borderRadius: 3, backgroundColor: '#FFFFFF' },
-  liveChipText: { fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.85)' },
-  heroNumber: { fontSize: 54, fontWeight: '700', letterSpacing: -3, color: '#FFFFFF', marginTop: 18 },
-  heroSlash: { fontSize: 22, fontWeight: '600', color: 'rgba(255,255,255,0.45)' },
-  heroCaption: { fontSize: 12, color: 'rgba(255,255,255,0.72)', marginTop: 5 },
-  prayerDots: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 24 },
-  prayerDotItem: { alignItems: 'center', gap: 7 },
-  dot: { height: 8, width: 8, borderRadius: 4 },
-  dotDone: { backgroundColor: '#FFFFFF' },
-  dotNext: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#FFFFFF' },
-  dotTodo: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.3)' },
-  dotLabel: { color: 'rgba(255,255,255,0.7)', fontSize: 9, fontWeight: '500' },
+  heroSettings: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 12, paddingVertical: 9 },
+  heroSettingsText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
+  nextCard: { marginTop: 20, padding: 16, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
+  nextCardHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  nextOverline: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1, color: 'rgba(255,255,255,0.72)' },
+  nextMain: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  nextName: { color: '#FFFFFF', fontSize: 27, fontWeight: '700', flexShrink: 1 },
+  nextTime: { color: '#FFFFFF', fontSize: 23, fontWeight: '700' },
+  heroCaption: { fontSize: 11, color: 'rgba(255,255,255,0.7)', marginTop: 4 },
+  heroNext: { fontSize: 13, fontWeight: '600', color: '#FFFFFF', marginTop: 10, lineHeight: 19 },
+  heroLocation: { fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 7, lineHeight: 16 },
+  progressHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 },
+  progressTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  progressCount: { color: '#FFFFFF', fontSize: 25, fontWeight: '700' },
+  progressTotal: { color: 'rgba(255,255,255,0.6)', fontSize: 15 },
+  prayerDots: { flexDirection: 'row', marginTop: 16 },
+  prayerDotItem: { flex: 1, minWidth: 0, alignItems: 'center', gap: 7, paddingVertical: 6 },
+  prayerCheck: { height: 34, width: 34, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
+  prayerCheckDone: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
+  dotLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '600' },
   promo: {
     marginTop: 16,
     borderRadius: 20,
     borderWidth: 1,
-    padding: 14,
+    paddingLeft: 14,
+    paddingVertical: 8,
+    paddingRight: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -483,13 +472,14 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 2,
   },
-  promoClose: { position: 'absolute', top: 10, right: 10, padding: 2 },
+  promoAction: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  promoClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   promoIcon: { height: 38, width: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   promoTitle: { fontSize: 13, fontWeight: '700' },
   promoText: { fontSize: 11, marginTop: 3 },
   flex: { flex: 1 },
   quickRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 22 },
-  quickItem: { alignItems: 'center', gap: 8, width: 68 },
+  quickItem: { alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
   quickIcon: { height: 52, width: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   quickLabel: { fontSize: 10, fontWeight: '500', textAlign: 'center', lineHeight: 13 },
   sectionHeading: {
