@@ -167,10 +167,15 @@ export default function LearnScreen() {
           A quiet place to learn, reflect and return.
         </Text>
 
-        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/start-here')} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
+        {level === 'new' && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/start-here')} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
           <Ionicons name="sparkles-outline" size={16} color={colors.accent} />
           <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12 }}>Explore the essentials</Text>
           <Ionicons name="arrow-forward" size={14} color={colors.accent} />
+        </TouchableOpacity>}
+
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/prophets')} style={[s.bookmark, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 16 }]}>
+          <View style={s.bookmarkLeft}><View style={[s.bookmarkIcon, { backgroundColor: colors.accentTint }]}><Ionicons name="people-outline" size={21} color={colors.accent} /></View><View><Text style={[s.bookmarkTitle, { color: colors.textPrimary }]}>The Prophets</Text><Text style={[s.bookmarkSub, { color: colors.textSecondary }]}>Discover their stories in the Quran</Text></View></View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
         </TouchableOpacity>
 
         <View style={[s.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>

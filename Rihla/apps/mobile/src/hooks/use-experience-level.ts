@@ -9,19 +9,22 @@ import { loadExperienceLevel, parseExperienceLevel, saveExperienceLevel, type Ex
 // Learn tab is ordered, the Ask starters, and how the AI words its answers.
 export function useExperienceLevel() {
   const [level, setLevelState] = useState<ExperienceLevel>('beginner');
+  const [ready, setReady] = useState(false);
 
   const reload = useCallback(() => {
     let active = true;
     const uid = auth.currentUser?.uid;
     setLevelState('beginner');
+    setReady(false);
     let received = false;
     loadExperienceLevel().then((value) => {
-      if (active && !received && auth.currentUser?.uid === uid) setLevelState(value);
+      if (active && !received && auth.currentUser?.uid === uid) { setLevelState(value); setReady(true); }
     });
     const unsubscribe = uid ? onSnapshot(doc(db, 'users', uid, 'settings', 'learning'), (snapshot) => {
       if (active && snapshot.exists() && auth.currentUser?.uid === uid) {
         received = true;
         setLevelState(parseExperienceLevel(snapshot.data().level));
+        setReady(true);
       }
     }, () => {}) : () => {};
     return () => { active = false; unsubscribe(); };
@@ -35,5 +38,5 @@ export function useExperienceLevel() {
     }).catch(() => Alert.alert('Could not save preference', 'Check your connection and try again.'));
   }, []);
 
-  return { level, setLevel };
+  return { level, setLevel, ready };
 }

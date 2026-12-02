@@ -1,8 +1,8 @@
 export type StartTopic = {
-  id: 'belief' | 'wudu' | 'prayer' | 'fatihah';
+  id: 'belief' | 'prophets' | 'wudu' | 'prayer' | 'fatihah';
   title: string;
   subtitle: string;
-  icon: 'sparkles-outline' | 'water-outline' | 'time-outline' | 'book-outline';
+  icon: 'sparkles-outline' | 'people-outline' | 'water-outline' | 'time-outline' | 'book-outline';
   introduction: string;
   steps: string[];
   note?: string;
@@ -20,6 +20,12 @@ export const startTopics: StartTopic[] = [
       'Bring your questions to someone you trust in your local Muslim community, or use the Guide to explore the sources.',
     ],
     sources: [{ label: 'Sahih al-Bukhari 8 · The five pillars', url: 'https://sunnah.com/bukhari:8' }],
+  },
+  {
+    id: 'prophets', title: 'The Prophets', subtitle: 'A story of guidance', icon: 'people-outline',
+    introduction: 'Allah sent prophets to guide humanity. Discover their shared message and begin to know some of their stories, one step at a time.',
+    steps: [],
+    sources: [],
   },
   {
     id: 'wudu', title: 'Preparing with wudu', subtitle: 'A simple step-by-step introduction', icon: 'water-outline',
@@ -54,11 +60,13 @@ export const startTopics: StartTopic[] = [
   },
   {
     id: 'fatihah', title: 'Al-Fatihah', subtitle: 'Read, listen and reflect', icon: 'book-outline',
-    introduction: 'Al-Fatihah is the opening chapter of the Quran. Its seven verses include praise of Allah and a prayer for guidance.',
+    introduction: 'Al-Fatihah means the Opening. These seven verses begin the Quran and hold a special place in the daily prayer. Let’s explore their meaning together.',
     steps: [
-      'Listen to the chapter and follow the translation at your own pace.',
-      'Practice a short part at a time. You can repeat the audio in the Quran reader.',
-      'When you are ready, open Al-Fatihah in Rihla to read and listen.',
+      'Al-Fatihah is the first chapter of the Quran. Muslims recite it in their daily prayers, returning to its words throughout the day.',
+      'The chapter begins by praising Allah, Lord of all worlds, and remembering His mercy and the Day of Judgment.',
+      'We turn to Allah alone in worship and ask Him for help. These words express our reliance on Him.',
+      'The chapter ends with a prayer for guidance: we ask Allah to guide us along the straight path, the path of those He has blessed.',
+      'Learning takes time. Open Al-Fatihah in Rihla to read the verses, follow their translation and listen. Begin with a small part and return whenever you are ready.',
     ],
     sources: [{ label: 'Quran 1 · Al-Fatihah', url: 'https://quran.com/1' }],
   },

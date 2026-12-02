@@ -127,7 +127,7 @@ export default function HomeScreen() {
     { icon: 'book-outline', label: 'Quran' },
     { icon: 'compass-outline', label: 'Qibla', featured: true },
     { icon: 'hand-left-outline', label: 'Dua' },
-    { icon: 'sparkles-outline', label: 'Start\nhere' },
+    ...(level === 'new' ? [{ icon: 'sparkles-outline' as IconName, label: 'Start\nhere' }] : [{ icon: 'language-outline' as IconName, label: 'Learn\nArabic' }]),
   ];
 
   return (
@@ -257,6 +257,7 @@ export default function HomeScreen() {
                 else if (action.label === 'Quran') router.push('/(tabs)/quran-hadith');
                 else if (action.label === 'Dua') setSheet('dua');
                 else if (action.label === 'Start\nhere') router.push('/start-here');
+                else if (action.label === 'Learn\nArabic') router.push('/arabic');
               }}
               accessibilityRole="button"
               accessibilityLabel={action.label.replace('\n', ' ')}

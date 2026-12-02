@@ -10,6 +10,7 @@ export function useStartHere() {
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let stop = () => {};
@@ -18,18 +19,18 @@ export function useStartHere() {
       stop();
       const current = ++generation;
       setCompleted([]); setReady(false); setOffline(false); setError(null);
-      if (!user) return;
+      if (!user) { setError('Sign in to save and view your learning progress.'); return; }
       stop = onSnapshot(collection(db, 'users', user.uid, 'startHere'), { includeMetadataChanges: true }, snapshot => {
         if (generation !== current || auth.currentUser?.uid !== user.uid) return;
         setCompleted(snapshot.docs.map(item => item.id));
         setOffline(snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites);
         setReady(true);
       }, () => {
-        if (generation === current) { setError('Could not load your progress. Check your connection and reopen this page.'); setReady(false); }
+        if (generation === current) { setError('Could not load your progress. Check your connection and try again.'); setReady(false); }
       });
     });
     return () => { generation++; stop(); stopAuth(); };
-  }, []);
+  }, [attempt]);
 
   const toggle = (id: StartTopic['id']) => {
     const uid = auth.currentUser?.uid;
@@ -38,5 +39,5 @@ export function useStartHere() {
     const write = completed.includes(id) ? deleteDoc(reference) : setDoc(reference, { completed: true });
     void write.catch(() => Alert.alert('Progress not saved', 'Check your connection and try again.'));
   };
-  return { completed, ready, offline, error, toggle };
+  return { completed, ready, offline, error, toggle, retry: () => setAttempt(value => value + 1) };
 }
