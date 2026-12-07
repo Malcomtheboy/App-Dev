@@ -25,6 +25,8 @@ if (notificationsSupported) {
   if (Platform.OS === 'android') {
     Notifications.setNotificationChannelAsync(ADHAN_CHANNEL_ID, {
       name: 'Prayer times',
+      // The SDK exports this enum; eslint cannot resolve it through the test-copy symlink.
+      // eslint-disable-next-line import/namespace
       importance: Notifications.AndroidImportance.HIGH,
       sound: ADHAN_SOUND_FILE,
     }).catch(() => {

@@ -4,17 +4,18 @@ import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-au
 import { useFonts } from 'expo-font';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getQuranChapters, getRecitations, getSurahVerses, getVerseAudio } from '@/services/quranApi';
 import { friendlyMessage } from '@/services/api-errors';
 import { recordVerseRead } from '@/services/reading-log';
+import { useQuranLibrary } from '@/hooks/use-quran-library';
+import { saveLastRead as saveReadingPosition, saveBookmark, deleteBookmark } from '@/services/quran-library';
 import { useTheme } from '@/theme/theme-context';
 
 type Mode = 'verse' | 'reading';
 type Chapter = { id:number; nameSimple:string; nameArabic:string; versesCount:number; revelationPlace:string; translatedName?:{ name:string } };
-type Bookmark = { surahId:number; surahName:string; verseKey:string; ayah:number; arabic:string; translation:string; savedAt:number };
 type Reciter = { id:string; name:string };
 
 // Kept outside the component so it reads as a plain module helper, not a render-time call.
@@ -24,7 +25,7 @@ export default function SurahScreen() {
   const { colors } = useTheme();
   const { id, ayah } = useLocalSearchParams<{ id:string; ayah?:string }>();
   const surahId = Number(id), targetAyah = Number(ayah);
-  const scrollRef = useRef<ScrollView>(null), didScroll = useRef(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null), didScroll = useRef(false);
 
   const [fontsLoaded] = useFonts({
     UthmanicHafs:{ uri:'https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf' }
@@ -35,7 +36,7 @@ export default function SurahScreen() {
   const [mode,setMode] = useState<Mode>('verse');
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
-  const [bookmarks,setBookmarks] = useState<Bookmark[]>([]);
+  const { bookmarks, error: libraryError, offline: libraryOffline } = useQuranLibrary();
   const [playingIndex,setPlayingIndex] = useState<number|null>(null);
   const [audioLoading,setAudioLoading] = useState(false);
   const [audioError,setAudioError] = useState('');
@@ -66,13 +67,6 @@ export default function SurahScreen() {
       setChapter(chapters.find((c:Chapter) => c.id === surahId) ?? null);
     } catch {}
   },[surahId]);
-
-  const loadBookmarks = useCallback(async () => {
-    try {
-      const saved = await userStorage.getItem('rihla:bookmarks');
-      setBookmarks(saved ? JSON.parse(saved) : []);
-    } catch(e) { console.error('Bookmark load error:',e); }
-  },[]);
 
   useEffect(() => {
     const loadReciters = async () => {
@@ -106,9 +100,9 @@ export default function SurahScreen() {
 
   useEffect(() => {
     didScroll.current = false;
-    const id = setTimeout(() => { loadSurah(); loadBookmarks(); }, 0);
+    const id = setTimeout(() => { loadSurah(); }, 0);
     return () => clearTimeout(id);
-  },[loadSurah,loadBookmarks,targetAyah]);
+  },[loadSurah,targetAyah]);
 
   const arabic = (v:any) => v.words?.map((w:any)=>w.textQpcHafs).filter(Boolean).join(' ') ?? '';
   const transliteration = (v:any) => v.words?.map((w:any)=>w.transliteration?.text).filter(Boolean).join(' ') ?? '';
@@ -126,34 +120,28 @@ export default function SurahScreen() {
   const cleanTranslation = (v:any) => translation(v).replace(/\s*\(\d+\)\s*$/,'').trim();
   const revelation = chapter?.revelationPlace === 'makkah' ? 'Makkah' : chapter?.revelationPlace === 'madinah' ? 'Madinah' : '';
 
-  const saveLastRead = async (index:number) => {
+  const saveLastRead = (index:number) => {
     const v = verses[index]; if (!v) return;
-    try {
-      const updatedAt = timestamp();
-      await userStorage.setItem('rihla:lastRead',JSON.stringify({
-        surahId, surahName:chapter?.nameSimple ?? `Surah ${surahId}`,
-        verseKey:v.verseKey, ayah:index+1, updatedAt
-      }));
-      void recordVerseRead(v.verseKey);
-    } catch(e) { console.error('Last Read error:',e); }
+    void saveReadingPosition({
+      surahId, surahName: chapter?.nameSimple ?? `Surah ${surahId}`,
+      verseKey: v.verseKey, ayah: index + 1, updatedAt: timestamp(),
+    }).catch(() => Alert.alert('Reading position not saved', 'Check your connection and try again.'));
+    void recordVerseRead(v.verseKey);
   };
 
   const isBookmarked = (key:string) => bookmarks.some(b=>b.verseKey===key);
 
-  const toggleBookmark = async (index:number) => {
+  const toggleBookmark = (index:number) => {
     const v = verses[index]; if (!v) return;
-    try {
-      const exists = isBookmarked(v.verseKey);
-      const updated = exists
-        ? bookmarks.filter(b=>b.verseKey!==v.verseKey)
-        : [...bookmarks,{
-            surahId, surahName:chapter?.nameSimple ?? `Surah ${surahId}`,
-            verseKey:v.verseKey, ayah:index+1, arabic:arabic(v),
-            translation:cleanTranslation(v), savedAt:timestamp()
-          }];
-      setBookmarks(updated);
-      await userStorage.setItem('rihla:bookmarks',JSON.stringify(updated));
-    } catch(e) { console.error('Bookmark error:',e); }
+    const now = timestamp();
+    const operation = isBookmarked(v.verseKey)
+      ? deleteBookmark(v.verseKey)
+      : saveBookmark({
+          surahId, surahName: chapter?.nameSimple ?? `Surah ${surahId}`,
+          verseKey: v.verseKey, ayah: index + 1, arabic: arabic(v),
+          translation: cleanTranslation(v), savedAt: now, updatedAt: now,
+        });
+    void operation.catch(() => Alert.alert('Bookmark not saved', 'Check your connection and try again.'));
   };
 
   const playAyah = useCallback(async (index:number, reciterId = reciter.id) => {
@@ -176,13 +164,10 @@ export default function SurahScreen() {
 
       setTimeout(() => player.play(), 100);
 
-      await userStorage.setItem('rihla:lastRead', JSON.stringify({
-        surahId,
-        surahName: chapter?.nameSimple ?? `Surah ${surahId}`,
-        verseKey: v.verseKey,
-        ayah: index + 1,
-        updatedAt: timestamp()
-      }));
+      void saveReadingPosition({
+        surahId, surahName: chapter?.nameSimple ?? `Surah ${surahId}`,
+        verseKey: v.verseKey, ayah: index + 1, updatedAt: timestamp(),
+      }).catch(() => Alert.alert('Reading position not saved', 'Check your connection and try again.'));
       void recordVerseRead(v.verseKey);
     } catch(e) {
       setAudioError(friendlyMessage(e, 'the recitation'));
@@ -261,6 +246,8 @@ export default function SurahScreen() {
   return (
     <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]} edges={['top','bottom']}>
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        {!!libraryError && <Text style={{ color: colors.negative, marginBottom: 12 }}>{libraryError}</Text>}
+        {libraryOffline && <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>Offline: keep the app open until your reading position and bookmarks sync.</Text>}
         <View style={[s.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
           <View style={s.headerTop}>
             <View style={{flex:1}}>

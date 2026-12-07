@@ -3,12 +3,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Prayer } from 'adhan';
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Sheet } from '@/components/sheet';
 import { calculationMethods, usePrayerTimes } from '@/hooks/use-prayer-times';
 import { formatClock as formatTime, formatCountdown } from '@/services/time-format';
+import { validJumuah } from '@/services/prayer-time-settings';
 import { useTheme } from '@/theme/theme-context';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -26,14 +27,16 @@ const prayerMeta: { key: Exclude<PrayerName, 'none'>; label: string; icon: IconN
 
 export default function PrayerTimesScreen() {
   const { colors } = useTheme();
-  const { place, loading, message, retry, now, method, setMethod, times } = usePrayerTimes();
+  const { place, loading, message, retry, now, method, setMethod, times, nextPrayer: next, jumuah, setJumuah } = usePrayerTimes();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [jumuahOpen, setJumuahOpen] = useState(false);
+  const [jumuahInput, setJumuahInput] = useState('');
 
-  const nextPrayer = times?.nextPrayer() ?? Prayer.None;
-  const currentPrayer = times?.currentPrayer() ?? Prayer.None;
-  const nextTime = times && nextPrayer !== Prayer.None ? times.timeForPrayer(nextPrayer) : null;
+  const nextPrayer = next?.name ?? Prayer.None;
+  const currentPrayer = times?.currentPrayer(now) ?? Prayer.None;
+  const nextTime = next?.time ?? null;
   const countdown = nextTime ? formatCountdown(nextTime.getTime() - now.getTime()) : null;
-  const nextLabel = prayerMeta.find((p) => p.key === nextPrayer)?.label ?? (nextPrayer === Prayer.None ? "Tomorrow's Fajr" : '');
+  const nextLabel = next?.tomorrow ? "Tomorrow's Fajr" : prayerMeta.find((p) => p.key === nextPrayer)?.label ?? '';
   const methodLabel = calculationMethods.find((m) => m.key === method)?.label ?? '';
 
   return (
@@ -57,7 +60,39 @@ export default function PrayerTimesScreen() {
           </View>
         </View>
 
-        {times && nextPrayer !== undefined && (
+        <View style={styles.settingsIntro}>
+          <Text style={[styles.settingsTitle, { color: colors.textPrimary }]}>Prayer settings</Text>
+          <Text style={[styles.methodValue, { color: colors.textSecondary }]}>Change your calculation method, Jumu’ah time or location below.</Text>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.methodRow, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}
+          onPress={() => setPickerOpen(true)}
+        >
+          <View style={[styles.prayerIcon, { backgroundColor: colors.iconCircle, borderColor: colors.iconBorder }]}>
+            <Ionicons name="options-outline" size={17} color={colors.textSecondary} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={[styles.prayerName, { color: colors.textPrimary }]}>Calculation method</Text>
+            <Text style={[styles.methodValue, { color: colors.textSecondary }]}>{methodLabel}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </TouchableOpacity>
+        <Text style={[styles.methodValue, { color: colors.textSecondary, marginTop: 10, lineHeight: 17 }]}>Times are calculated for your location. At high latitudes, Fajr and Isha may use an estimate; check your local mosque’s timetable.</Text>
+
+        <TouchableOpacity style={[styles.methodRow, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => { setJumuahInput(jumuah); setJumuahOpen(true); }} accessibilityRole="button" accessibilityLabel="Set your mosque's Jumu'ah time">
+          <View style={[styles.prayerIcon, { backgroundColor: colors.iconCircle, borderColor: colors.iconBorder }]}><Ionicons name="people-outline" size={17} color={colors.textSecondary} /></View>
+          <View style={styles.flex}>
+            <Text style={[styles.prayerName, { color: colors.textPrimary }]}>Jumu’ah</Text>
+            <Text style={[styles.methodValue, { color: colors.textSecondary }]}>{jumuah ? `Your saved mosque time: ${jumuah}` : 'Add the time from your mosque'}</Text>
+            <Text style={[styles.methodValue, { color: colors.textSecondary }]}>Times vary by mosque. Check before you go.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </TouchableOpacity>
+        {times && <TouchableOpacity onPress={retry} accessibilityRole="button"><Text style={[styles.methodValue, { color: colors.accent, marginTop: 16 }]}>Refresh location</Text></TouchableOpacity>}
+
+
+        {next && (
           <LinearGradient
             colors={colors.heroGradient as [string, string, string]}
             start={{ x: 0, y: 0 }}
@@ -83,7 +118,7 @@ export default function PrayerTimesScreen() {
             {prayerMeta.map((prayer, index) => {
               const time = times.timeForPrayer(prayer.key);
               if (!time) return null;
-              const isNext = prayer.key === nextPrayer;
+              const isNext = !next?.tomorrow && prayer.key === nextPrayer;
               const isNow = prayer.key === currentPrayer;
               return (
                 <View
@@ -109,26 +144,12 @@ export default function PrayerTimesScreen() {
           </View>
         )}
 
-        <TouchableOpacity
-          style={[styles.methodRow, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}
-          onPress={() => setPickerOpen(true)}
-        >
-          <View style={[styles.prayerIcon, { backgroundColor: colors.iconCircle, borderColor: colors.iconBorder }]}>
-            <Ionicons name="options-outline" size={17} color={colors.textSecondary} />
-          </View>
-          <View style={styles.flex}>
-            <Text style={[styles.prayerName, { color: colors.textPrimary }]}>Calculation method</Text>
-            <Text style={[styles.methodValue, { color: colors.textSecondary }]}>{methodLabel}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-        </TouchableOpacity>
-
         {message && (
           <>
             <View style={[styles.notice, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Ionicons name="location-outline" size={22} color={colors.streakIcon} />
               <View style={styles.flex}>
-                <Text style={[styles.noticeTitle, { color: colors.textPrimary }]}>Location permission needed</Text>
+              <Text style={[styles.noticeTitle, { color: colors.textPrimary }]}>Prayer times unavailable</Text>
                 <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{message}</Text>
               </View>
             </View>
@@ -148,7 +169,7 @@ export default function PrayerTimesScreen() {
             key={m.key}
             style={styles.methodOption}
             onPress={() => {
-              setMethod(m.key);
+              void setMethod(m.key).catch(() => Alert.alert('Could not save', 'Please try again.'));
               setPickerOpen(false);
             }}
           >
@@ -156,6 +177,15 @@ export default function PrayerTimesScreen() {
             {m.key === method && <Ionicons name="checkmark-circle" size={20} color={colors.accent} />}
           </TouchableOpacity>
         ))}
+      </Sheet>
+      <Sheet visible={jumuahOpen} onClose={() => setJumuahOpen(false)} title="Your mosque’s Jumu’ah time">
+        <Text style={{ color: colors.textSecondary, marginBottom: 14 }}>Enter the time announced by your mosque. It may change between weeks and locations.</Text>
+        <TextInput value={jumuahInput} onChangeText={setJumuahInput} placeholder="HH:MM (24-hour)" placeholderTextColor={colors.textTertiary} keyboardType="numbers-and-punctuation" style={[styles.jumuahInput, { color: colors.textPrimary, borderColor: colors.border }]} accessibilityLabel="Jumu'ah time, hours and minutes" />
+        <TouchableOpacity style={[styles.retry, { backgroundColor: colors.accent }]} onPress={() => {
+          const value = jumuahInput.trim();
+          if (value && !validJumuah(value)) { Alert.alert('Check the time', 'Enter a time in 24-hour format, for example 13:30.'); return; }
+          void setJumuah(value).then(() => setJumuahOpen(false)).catch(() => Alert.alert('Could not save', 'Please try again.'));
+        }}><Text style={[styles.retryText, { color: colors.accentOn }]}>Save time</Text></TouchableOpacity>
       </Sheet>
     </SafeAreaView>
   );
@@ -169,6 +199,8 @@ const styles = StyleSheet.create({
   back: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   logoMark: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  settingsIntro: { marginTop: 22 },
+  settingsTitle: { fontSize: 15, fontWeight: '700' },
   brand: { fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 2 },
   hero: {
     borderRadius: 26,
@@ -231,4 +263,5 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 14, fontWeight: '700' },
   methodOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14 },
   methodOptionText: { fontSize: 14, fontWeight: '600', flex: 1, marginRight: 12 },
+  jumuahInput: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16 },
 });

@@ -1,17 +1,12 @@
 import * as Location from 'expo-location';
 import { CalculationMethod, Coordinates, PrayerTimes } from 'adhan';
-import { useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getNextPrayer, validPrayerTimes } from '@/services/next-prayer';
+import { calculationMethods, defaultPrayerTimeSettings, loadPrayerTimeSettings, savePrayerTimeSettings, subscribePrayerTimeSettings, type MethodKey } from '@/services/prayer-time-settings';
+import { auth } from '@/services/firebase';
 
-export type MethodKey = 'MuslimWorldLeague' | 'Egyptian' | 'Karachi' | 'UmmAlQura' | 'NorthAmerica' | 'MoonsightingCommittee';
-
-export const calculationMethods: { key: MethodKey; label: string }[] = [
-  { key: 'MuslimWorldLeague', label: 'Muslim World League' },
-  { key: 'UmmAlQura', label: 'Umm al-Qura, Makkah' },
-  { key: 'Egyptian', label: 'Egyptian General Authority' },
-  { key: 'Karachi', label: 'University of Islamic Sciences, Karachi' },
-  { key: 'NorthAmerica', label: 'ISNA, North America' },
-  { key: 'MoonsightingCommittee', label: 'Moonsighting Committee' },
-];
+export { calculationMethods };
 
 // Shared hook: current location, today's prayer times (via `adhan`), and a live clock.
 // Used by both the Prayer times screen and the Reminders sheet on Progress, so both
@@ -24,7 +19,29 @@ export function usePrayerTimes() {
   const [message, setMessage] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [now, setNow] = useState(() => new Date());
-  const [method, setMethod] = useState<MethodKey>('MuslimWorldLeague');
+  const [settings, setSettings] = useState(defaultPrayerTimeSettings);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const method = settings.method;
+  useEffect(() => subscribePrayerTimeSettings((uid, value) => {
+    if (auth.currentUser?.uid === uid) { setSettings(value); setSettingsLoaded(true); }
+  }), []);
+  useFocusEffect(useCallback(() => {
+    let live = true;
+    setSettingsLoaded(false);
+    void loadPrayerTimeSettings().then((value) => { if (live) { setSettings(value); setSettingsLoaded(true); } });
+    setRetryCount((value) => value + 1);
+    return () => { live = false; };
+  }, []));
+  const setMethod = async (value: MethodKey) => {
+    const next = { ...settings, method: value };
+    await savePrayerTimeSettings(next);
+    setSettings(next);
+  };
+  const setJumuah = async (value: string) => {
+    const next = { ...settings, jumuah: value };
+    await savePrayerTimeSettings(next);
+    setSettings(next);
+  };
 
   useEffect(() => {
     let live = true;
@@ -32,6 +49,8 @@ export function usePrayerTimes() {
     const load = async () => {
       setLoading(true);
       setMessage(null);
+      setCoords(null);
+      setPlace(null);
 
       try {
         const servicesEnabled = await Location.hasServicesEnabledAsync();
@@ -61,6 +80,8 @@ export function usePrayerTimes() {
         setLoading(false);
       } catch (error) {
         if (live) {
+          setCoords(null);
+          setPlace(null);
           setMessage(error instanceof Error ? error.message : 'We could not read your location.');
           setLoading(false);
         }
@@ -79,21 +100,26 @@ export function usePrayerTimes() {
   }, []);
 
   const times = useMemo(() => {
-    if (!coords) return null;
+    if (!coords || !settingsLoaded) return null;
     const coordinates = new Coordinates(coords.latitude, coords.longitude);
     const params = CalculationMethod[method]();
-    return new PrayerTimes(coordinates, now, params);
-  }, [coords, method, now]);
+    const calculated = new PrayerTimes(coordinates, now, params);
+    return validPrayerTimes(calculated) ? calculated : null;
+  }, [coords, method, now, settingsLoaded]);
+  const nextPrayer = times && coords ? getNextPrayer(times, now, coords, method) : null;
 
   return {
     coords,
     place,
     loading,
-    message,
+    message: message ?? (coords && settingsLoaded && !times ? 'Prayer times cannot be calculated for this location and date. Please consult your local mosque.' : null),
     retry: () => setRetryCount((v) => v + 1),
     now,
     method,
     setMethod,
+    jumuah: settings.jumuah,
+    setJumuah,
+    nextPrayer,
     times,
   };
 }

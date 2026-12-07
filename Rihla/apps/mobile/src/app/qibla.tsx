@@ -2,41 +2,24 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme/theme-context';
+import { qiblaBearing, trueNorthHeading } from '@/services/qibla-math';
 
-const KAABA = {
-  latitude: 21.4225,
-  longitude: 39.8262,
-};
-
-const GOLD = '#E2C275';
-const MINT = '#7FE4AF';
-
+const GOLD = '#E8CC84';
+const MINT = '#91EDBC';
 const rad = (value: number) => (value * Math.PI) / 180;
-const normalize = (value: number) => (value + 360) % 360;
-
-function qiblaBearing(latitude: number, longitude: number) {
-  const lat = rad(latitude);
-  const kaabaLat = rad(KAABA.latitude);
-  const delta = rad(KAABA.longitude - longitude);
-
-  const y = Math.sin(delta) * Math.cos(kaabaLat);
-  const x = Math.cos(lat) * Math.sin(kaabaLat) - Math.sin(lat) * Math.cos(kaabaLat) * Math.cos(delta);
-
-  return normalize((Math.atan2(y, x) * 180) / Math.PI);
-}
 
 // The compass card is a dial that turns with the phone, so north stays north
 // and the Kaaba marker sits on the ring at the Qibla bearing. When the marker
 // is under the pointer at the top, the phone is facing the Kaaba.
 const DIAL = 264;
 const RADIUS = DIAL / 2;
-const MARKER = 40;
+const MARKER = 50;
 const PAD = 26;
 const TICKS = Array.from({ length: 72 }, (_, index) => index * 5);
 const CARDINALS = [
@@ -52,7 +35,7 @@ function polar(angle: number, radius: number, size: number) {
 }
 
 export default function QiblaScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark, setPreference } = useTheme();
 
   const [bearing, setBearing] = useState<number | null>(null);
   const [heading, setHeading] = useState<number | null>(null);
@@ -64,62 +47,83 @@ export default function QiblaScreen() {
   const dialAngle = useSharedValue(0);
   const dialTarget = useRef(0);
 
-  const setup = useCallback(async () => {
-    setLoading(true);
-    setMessage(null);
-
-    const servicesEnabled = await Location.hasServicesEnabledAsync();
-    if (!servicesEnabled) {
-      throw new Error('Turn on Location Services to find the Qibla direction.');
-    }
-
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      throw new Error('Allow location access to calculate the direction to the Kaaba.');
-    }
-
-    const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    setBearing(qiblaBearing(location.coords.latitude, location.coords.longitude));
-    setLoading(false);
-  }, []);
-
   useEffect(() => {
     let live = true;
     let locationSub: Location.LocationSubscription | undefined;
     let headingSub: Location.LocationSubscription | undefined;
+    let headingTimer: ReturnType<typeof setTimeout> | undefined;
+    let headingTimedOut = false;
+
+    const fail = (reason: string) => {
+      if (!live) return;
+      setMessage(reason);
+      setLoading(false);
+    };
 
     const start = async () => {
+      setLoading(true);
+      setMessage(null);
+      setBearing(null);
+      setHeading(null);
       try {
-        await setup();
+        if (!await Location.hasServicesEnabledAsync()) {
+          throw new Error('Turn on Location Services to find the Qibla direction.');
+        }
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          throw new Error('Allow location access to calculate the direction to the Kaaba.');
+        }
         if (!live) return;
 
-        locationSub = await Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 10000 },
-          (location) => {
-            setBearing(qiblaBearing(location.coords.latitude, location.coords.longitude));
-          }
-        );
+        // Subscribe to the compass independently of position updates: a failed or
+        // delayed location watch must not prevent the heading from starting.
+        headingTimer = setTimeout(() => {
+          headingTimedOut = true;
+          fail('True north is unavailable. Check location access, move your phone in a figure eight and try again.');
+        }, 12000);
+        void Location.watchHeadingAsync(next => {
+          if (!live) return;
+          const value = trueNorthHeading(next.trueHeading);
+          if (value === null) { setHeading(null); return; }
+          if (headingTimer) clearTimeout(headingTimer);
+          if (headingTimedOut) { headingTimedOut = false; setMessage(null); }
+          setHeading(value);
+        }, () => fail('The compass is unavailable. Check location access and try again.'))
+          .then(subscription => {
+            if (!live) subscription.remove();
+            else headingSub = subscription;
+          })
+          .catch(() => fail('The compass could not start. Check location access and try again.'));
 
-        headingSub = await Location.watchHeadingAsync((next) => {
-          const value = next.trueHeading >= 0 ? next.trueHeading : next.magHeading;
-          setHeading(normalize(value));
-        });
+
+        const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (!live) return;
+        setBearing(qiblaBearing(location.coords.latitude, location.coords.longitude));
+        setLoading(false);
+
+        void Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 10000 },
+          next => {
+            if (live) setBearing(qiblaBearing(next.coords.latitude, next.coords.longitude));
+          },
+          () => fail('Location updates stopped. Check location access and try again.')
+        ).then(subscription => {
+          if (!live) subscription.remove();
+          else locationSub = subscription;
+        }).catch(() => fail('Location updates could not start. Try again.'));
       } catch (error) {
-        if (live) {
-          setMessage(error instanceof Error ? error.message : 'We could not read your location or compass.');
-          setLoading(false);
-        }
+        fail(error instanceof Error ? error.message : 'We could not read your location or compass.');
       }
     };
 
     void start();
-
     return () => {
       live = false;
+      if (headingTimer) clearTimeout(headingTimer);
       locationSub?.remove();
       headingSub?.remove();
     };
-  }, [retry, setup]);
+  }, [retry]);
 
   // Turn the dial the short way round, so crossing north doesn't spin it 360°.
   useEffect(() => {
@@ -176,25 +180,31 @@ export default function QiblaScreen() {
             <Text style={[styles.brand, { color: colors.textTertiary }]}>RIHLA</Text>
           </View>
 
-          <View style={[styles.logoMark, { backgroundColor: colors.accentTint, borderColor: colors.accent }]}>
-            <Ionicons name="moon-outline" size={17} color={colors.accent} />
-          </View>
+          <TouchableOpacity
+            style={[styles.logoMark, { backgroundColor: colors.accentTint, borderColor: colors.accent }]}
+            onPress={() => setPreference(isDark ? 'light' : 'dark')}
+            accessibilityRole="button"
+            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            <Ionicons name={isDark ? 'sunny-outline' : 'moon-outline'} size={19} color={colors.accent} />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.intro}>
           <Text style={[styles.kicker, { color: colors.accent }]}>QIBLA DIRECTION</Text>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>Face the Kaaba</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Find your direction</Text>
           <Text style={[styles.sub, { color: colors.textSecondary }]}>
-            Turn until the Kaaba sits under the pointer.
+            A quiet moment to orient yourself.
           </Text>
         </View>
 
-        <LinearGradient colors={['#06231A', '#0A3A2A', '#06231A']} locations={[0, 0.55, 1]} style={styles.card}>
+        <LinearGradient colors={['#031A15', '#0B3B2B', '#07271F']} locations={[0, 0.55, 1]} style={styles.card}>
           <View style={styles.livePill}>
             <View style={[styles.liveDot, { backgroundColor: heading === null ? GOLD : MINT }]} />
             <Text style={styles.liveText}>{heading === null ? 'CALIBRATING' : 'LIVE'}</Text>
           </View>
 
+          <Text style={styles.cardEyebrow}>DIRECTION TO MAKKAH</Text>
           <View style={styles.compass}>
             <Animated.View style={[styles.glow, glowStyle]} />
 
@@ -232,7 +242,7 @@ export default function QiblaScreen() {
                     uprightStyle,
                   ]}
                 >
-                  <Ionicons name="cube" size={19} color={aligned ? MINT : GOLD} />
+                  <Ionicons name="cube" size={27} color={aligned ? MINT : GOLD} />
                 </Animated.View>
               )}
             </Animated.View>
@@ -242,7 +252,7 @@ export default function QiblaScreen() {
             <View style={styles.readout}>
               <Text style={styles.readoutValue}>{turn === null ? '–' : `${Math.abs(Math.round(turn))}°`}</Text>
               <Text style={styles.readoutCaption}>
-                {turn === null ? 'no compass yet' : aligned ? 'aligned' : turn > 0 ? 'to the right' : 'to the left'}
+                {turn === null ? 'finding north' : aligned ? 'you are aligned' : turn > 0 ? 'turn right' : 'turn left'}
               </Text>
             </View>
           </View>
@@ -290,7 +300,7 @@ export default function QiblaScreen() {
               <Ionicons name="location-outline" size={22} color={colors.streakIcon} />
 
               <View style={styles.flex}>
-                <Text style={[styles.noticeTitle, { color: colors.textPrimary }]}>Location permission needed</Text>
+                <Text style={[styles.noticeTitle, { color: colors.textPrimary }]}>Direction unavailable</Text>
                 <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{message}</Text>
               </View>
             </View>
@@ -358,6 +368,8 @@ const styles = StyleSheet.create({
 
   card: {
     borderRadius: 32,
+    borderWidth: 1,
+    borderColor: 'rgba(232,204,132,0.2)',
     marginTop: 24,
     paddingTop: 20,
     paddingBottom: 24,
@@ -377,6 +389,8 @@ const styles = StyleSheet.create({
   },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
   liveText: { color: 'rgba(255,255,255,0.78)', fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
+
+  cardEyebrow: { color: 'rgba(232,204,132,0.72)', fontSize: 9, letterSpacing: 2.1, fontWeight: '700', marginTop: 18 },
 
   compass: {
     width: DIAL + PAD * 2,

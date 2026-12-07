@@ -1,49 +1,40 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-import { userStorage } from './user-storage';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { auth, db } from './firebase';
 
 export type ExperienceLevel = 'new' | 'beginner' | 'advanced';
+export const LEVEL_KEY = 'rihla:pendingExperienceLevel';
+const cacheKey = (uid: string) => `rihla:experienceLevel:${uid}`;
 
-// Saved per account.
-export const LEVEL_KEY = 'rihla:experienceLevel';
-
-// Onboarding runs before anyone has signed in, so its choice is parked here (a
-// device-level key) and handed to the first account that loads its level.
-export const PENDING_LEVEL_KEY = 'rihla:pendingExperienceLevel';
 
 export const levelOptions: { key: ExperienceLevel; title: string; subtitle: string }[] = [
-  { key: 'new', title: 'New Muslim / revert', subtitle: "I'm new to the faith and want to learn the basics." },
-  { key: 'beginner', title: 'Beginner', subtitle: 'I know a little and want to build on it.' },
-  { key: 'advanced', title: 'Advanced', subtitle: 'I want to go deeper.' },
+  { key: 'new', title: 'Learn the basics', subtitle: 'Start with foundational topics at your own pace.' },
+  { key: 'beginner', title: 'Build on what I know', subtitle: 'Grow your knowledge and practice.' },
+  { key: 'advanced', title: 'Explore in depth', subtitle: 'Explore topics and sources in more detail.' },
 ];
 
-export function parseExperienceLevel(value: string | null): ExperienceLevel {
+export function parseExperienceLevel(value: unknown): ExperienceLevel {
   return value === 'new' || value === 'advanced' || value === 'beginner' ? value : 'beginner';
 }
 
 export async function loadExperienceLevel(): Promise<ExperienceLevel> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return 'beginner';
   try {
-    const saved = await userStorage.getItem(LEVEL_KEY);
-    if (saved !== null) return parseExperienceLevel(saved);
-
-    // Nothing saved for this account yet: take over the level chosen in onboarding.
-    const pending = await AsyncStorage.getItem(PENDING_LEVEL_KEY);
-    if (pending === null) return 'beginner';
-    const level = parseExperienceLevel(pending);
-    if (await userStorage.signedIn()) {
-      await userStorage.setItem(LEVEL_KEY, level);
-      await AsyncStorage.removeItem(PENDING_LEVEL_KEY);
+    const snapshot = await getDoc(doc(db, 'users', uid, 'settings', 'learning'));
+    if (snapshot.exists()) {
+      const level = parseExperienceLevel(snapshot.data().level);
+      await AsyncStorage.setItem(cacheKey(uid), level);
+      return level;
     }
-    return level;
   } catch {
-    return 'beginner';
+    // A per-account cache supports use when the server is unavailable.
   }
+  return parseExperienceLevel(await AsyncStorage.getItem(cacheKey(uid)).catch(() => null));
 }
 
-export async function saveExperienceLevel(level: ExperienceLevel): Promise<void> {
-  try {
-    await userStorage.setItem(LEVEL_KEY, level);
-  } catch {
-    // Best-effort — the choice just won't survive a restart.
-  }
+export async function saveExperienceLevel(level: ExperienceLevel, uid = auth.currentUser?.uid): Promise<void> {
+  if (!uid) throw new Error('Sign in before changing your learning preference.');
+  await setDoc(doc(db, 'users', uid, 'settings', 'learning'), { level }, { merge: true });
+  await AsyncStorage.setItem(cacheKey(uid), level).catch(() => {});
 }

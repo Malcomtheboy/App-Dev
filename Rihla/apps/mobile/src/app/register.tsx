@@ -8,6 +8,8 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Sheet } from '@/components/sheet';
 import { auth, db } from '@/services/firebase';
 import { useTheme } from '@/theme/theme-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LEVEL_KEY, parseExperienceLevel, saveExperienceLevel } from '@/services/experience-level';
 
 export default function RegisterScreen() {
   const { colors } = useTheme();
@@ -35,8 +37,16 @@ export default function RegisterScreen() {
         email: credential.user.email ?? normalizedEmail,
         createdAt: serverTimestamp(),
       });
-      // Best-effort: if it fails, Profile offers a "Resend email" button.
       await sendEmailVerification(credential.user).catch(() => {});
+      const pendingLevel = await AsyncStorage.getItem(LEVEL_KEY);
+      if (pendingLevel) {
+        try {
+          await saveExperienceLevel(parseExperienceLevel(pendingLevel), credential.user.uid);
+          await AsyncStorage.removeItem(LEVEL_KEY);
+        } catch {
+          Alert.alert('Learning preference not saved', 'You can choose it again in Profile when connected.');
+        }
+      }
       router.replace('/home');
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
@@ -121,10 +131,8 @@ export default function RegisterScreen() {
 
       <Sheet visible={termsOpen} onClose={() => setTermsOpen(false)} title="Terms & privacy">
         <Text style={[styles.sheetText, { color: colors.textSecondary }]}>
-          Rihla&apos;s full terms of service and privacy policy will be published before launch. In short: your name and
-          email are kept with your account, your progress is saved on your device, and questions you ask the Rihla
-          Guide are sent to our server and to Google&apos;s Gemini AI to write an answer. You can delete your account
-          and its data at any time from your profile.
+          Rihla&apos;s full terms of service and privacy policy will be published before launch, once accounts and
+          data storage are in place. Your account information is stored using Firebase. Some app data is stored on this device.
         </Text>
       </Sheet>
     </SafeAreaView>

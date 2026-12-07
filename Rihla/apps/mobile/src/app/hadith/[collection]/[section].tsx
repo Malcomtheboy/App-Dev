@@ -20,7 +20,7 @@ export default function HadithSectionScreen() {
 
   // When opened from a search result or an Ask source, scroll to that hadith
   // and outline it, instead of leaving the reader at the top of a long chapter.
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const [detail, setDetail] = useState<HadithSectionDetail | null>(null);
   const [loading, setLoading] = useState(true);

@@ -25,7 +25,7 @@ export async function recordVerseRead(verseKey: string): Promise<void> {
     day.add(verseKey);
     log[key] = [...day];
     await userStorage.setItem(KEY, JSON.stringify(log));
-    void recordActivity();
+    void recordActivity().catch(() => console.warn('Could not save reading activity.'));
   } catch {
     // Best-effort — worst case this read doesn't count toward the weekly total.
   }

@@ -1,65 +1,23 @@
-import { userStorage } from '@/services/user-storage';
-import { addDays, dateKey } from './date-key';
+import { collection, deleteField, doc, setDoc } from 'firebase/firestore';
+import { auth, db } from './firebase';
+import { dateKey } from './date-key';
 
-const LOG_KEY = 'rihla:prayerLog';
+import type { Prayer } from './prayer-math';
+export { PRAYERS, getDailyPrayerCounts, getFajrOnTimeRate } from './prayer-math';
+export type { Prayer, DayLog, PrayerLog } from './prayer-math';
 
-export const PRAYERS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const;
-export type Prayer = (typeof PRAYERS)[number];
+export const prayerLogRef = (uid: string) => collection(db, 'users', uid, 'prayerDays');
 
-type DayLog = Partial<Record<Prayer, { completedAt: number; onTime: boolean }>>;
-type PrayerLog = Record<string, DayLog>;
-
-async function readLog(): Promise<PrayerLog> {
-  try {
-    const raw = await userStorage.getItem(LOG_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+function todayRef() {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in to save your prayers.');
+  return doc(prayerLogRef(uid), dateKey(new Date()));
 }
 
-export async function getTodayLog(): Promise<DayLog> {
-  const log = await readLog();
-  return log[dateKey(new Date())] ?? {};
+export function markPrayerDone(prayer: Prayer, onTime: boolean): Promise<void> {
+  return setDoc(todayRef(), { [prayer]: { completedAt: Date.now(), onTime } }, { merge: true });
 }
 
-// The caller works out `onTime` (it has the prayer-time window; we don't),
-// falling back to false when prayer times aren't available (e.g. no location
-// permission yet) rather than guessing.
-export async function markPrayerDone(prayer: Prayer, onTime: boolean): Promise<void> {
-  const log = await readLog();
-  const key = dateKey(new Date());
-  log[key] = { ...log[key], [prayer]: { completedAt: Date.now(), onTime } };
-  await userStorage.setItem(LOG_KEY, JSON.stringify(log));
-}
-
-export async function unmarkPrayerDone(prayer: Prayer): Promise<void> {
-  const log = await readLog();
-  const key = dateKey(new Date());
-  if (log[key]?.[prayer]) {
-    delete log[key][prayer];
-    await userStorage.setItem(LOG_KEY, JSON.stringify(log));
-  }
-}
-
-// Prayers checked off (0-5) on each of `days` days starting at `start`.
-export async function getDailyPrayerCounts(start: Date, days: number): Promise<number[]> {
-  const log = await readLog();
-  return Array.from({ length: days }, (_, i) => {
-    const day = log[dateKey(addDays(start, i))] ?? {};
-    return PRAYERS.filter((prayer) => day[prayer]).length;
-  });
-}
-
-// % of days in [weekStart, weekStart + daysElapsed) where Fajr was completed
-// on time. A day with no Fajr entry counts as a miss for that day.
-export async function getFajrOnTimeRate(weekStart: Date, daysElapsed: number): Promise<number> {
-  if (daysElapsed <= 0) return 0;
-  const log = await readLog();
-  let onTimeDays = 0;
-  for (let i = 0; i < daysElapsed; i++) {
-    const key = dateKey(addDays(weekStart, i));
-    if (log[key]?.Fajr?.onTime) onTimeDays += 1;
-  }
-  return Math.round((onTimeDays / daysElapsed) * 100);
+export function unmarkPrayerDone(prayer: Prayer): Promise<void> {
+  return setDoc(todayRef(), { [prayer]: deleteField() }, { merge: true });
 }

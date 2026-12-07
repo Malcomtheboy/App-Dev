@@ -1,45 +1,29 @@
-import { userStorage } from '@/services/user-storage';
-import { recordActivity } from '@/services/progress-stats';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Sheet } from '@/components/sheet';
 import { harakatList, type Harakat } from '@/data/harakat';
 import { useTheme } from '@/theme/theme-context';
-
-const STORAGE_KEY = 'rihla:learnedHarakat';
+import { useArabicProgress } from '@/hooks/use-arabic-progress';
 
 export default function HarakatScreen() {
   const { colors } = useTheme();
-  const [learned, setLearned] = useState<number[]>([]);
+  const { items, ready, offline, error, toggle } = useArabicProgress();
+  const learned = items.harakat;
   const [active, setActive] = useState<Harakat | null>(null);
 
-  useEffect(() => {
-    userStorage.getItem(STORAGE_KEY)
-      .then((saved) => {
-        if (saved) setLearned(JSON.parse(saved));
-      })
-      .catch(() => {
-        // No saved progress yet — start from an empty list.
-      });
-  }, []);
-
-  const toggleLearned = (id: number) => {
-    setLearned((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      if (!prev.includes(id)) void recordActivity();
-      userStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  };
+  const toggleLearned = (id: number) => toggle('harakat', id);
 
   const isLearned = (id: number) => learned.includes(id);
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      {!!error && <Text style={{ color: colors.negative, paddingHorizontal: 18 }}>{error}</Text>}
+      {offline && <Text style={{ color: colors.textSecondary, paddingHorizontal: 18 }}>Waiting to sync. Keep the app open until connected.</Text>}
+      {!ready && !error && <Text style={{ color: colors.textSecondary, paddingHorizontal: 18 }}>Loading progress…</Text>}
       <View style={s.header}>
         <TouchableOpacity
           onPress={() => router.back()}

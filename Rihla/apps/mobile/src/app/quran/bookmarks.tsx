@@ -1,53 +1,23 @@
-import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useQuranLibrary } from '@/hooks/use-quran-library';
+import { deleteBookmark, type Bookmark } from '@/services/quran-library';
 import { useTheme } from '@/theme/theme-context';
-
-type Bookmark = {
-  surahId: number;
-  surahName: string;
-  verseKey: string;
-  ayah: number;
-  arabic: string;
-  translation: string;
-  savedAt: number;
-};
 
 export default function BookmarksScreen() {
   const { colors } = useTheme();
   const router = useRouter();
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-
-  const loadBookmarks = useCallback(async () => {
-    try {
-      const saved = await userStorage.getItem('rihla:bookmarks');
-      const data: Bookmark[] = saved ? JSON.parse(saved) : [];
-      setBookmarks(data.sort((a, b) => b.savedAt - a.savedAt));
-    } catch (e) {
-      console.error('Bookmark load error:', e);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    loadBookmarks();
-  }, [loadBookmarks]));
+  const { bookmarks, error, loading, offline } = useQuranLibrary();
 
   const openBookmark = (bookmark: Bookmark) => {
     router.push(`/quran/${bookmark.surahId}?ayah=${bookmark.ayah}` as any);
   };
 
-  const removeBookmark = async (verseKey: string) => {
-    try {
-      const updated = bookmarks.filter(b => b.verseKey !== verseKey);
-      setBookmarks(updated);
-      await userStorage.setItem('rihla:bookmarks', JSON.stringify(updated));
-    } catch (e) {
-      console.error('Bookmark delete error:', e);
-    }
+  const removeBookmark = (verseKey: string) => {
+    void deleteBookmark(verseKey).catch(() => Alert.alert('Could not remove bookmark', 'Check your connection and try again.'));
   };
 
   return (
@@ -68,7 +38,10 @@ export default function BookmarksScreen() {
         </View>
       </View>
 
-      {bookmarks.length === 0 ? (
+      {offline && <Text style={[s.emptyText, { color: colors.textSecondary }]}>Offline: changes may not be saved until connected. Keep the app open to sync.</Text>}
+      {loading ? <ActivityIndicator color={colors.accent} /> : error ? (
+        <Text style={[s.emptyText, { color: colors.textSecondary }]}>{error}</Text>
+      ) : bookmarks.length === 0 ? (
         <View style={s.empty}>
           <View style={[s.emptyIcon, { backgroundColor: colors.accentTint }]}>
             <Ionicons name="bookmark-outline" size={30} color={colors.accent} />

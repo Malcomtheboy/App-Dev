@@ -1,14 +1,14 @@
-import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { juzStarts } from '@/data/juz-starts';
 import { ErrorState, LoadingState } from '@/components/state-view';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
+import { useQuranLibrary } from '@/hooks/use-quran-library';
 import { friendlyMessage } from '@/services/api-errors';
 import { searchHadith, type HadithHit, type HadithSearchResult } from '@/services/hadithApi';
 import { getQuranChapters } from '@/services/quranApi';
@@ -16,7 +16,6 @@ import { useTheme } from '@/theme/theme-context';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 type Chapter = { id: number; nameSimple: string; nameArabic: string; versesCount: number };
-type LastRead = { surahId: number; surahName: string; verseKey: string; ayah: number; updatedAt: number };
 
 const collections: { key: string; title: string; subtitle: string; icon: IconName }[] = [
   { key: 'bukhari', title: 'Sahih al-Bukhari', subtitle: '7,278 hadith', icon: 'library-outline' },
@@ -32,7 +31,7 @@ export default function LearnScreen() {
 
   const [tab, setTab] = useState<'quran' | 'hadith'>('quran');
   const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [lastRead, setLastRead] = useState<LastRead | null>(null);
+  const { lastRead } = useQuranLibrary();
   const [search, setSearch] = useState('');
   const [juz, setJuz] = useState<number | null>(null);
   const [juzOpen, setJuzOpen] = useState(false);
@@ -99,17 +98,6 @@ export default function LearnScreen() {
     setChaptersError(null);
     setChaptersAttempt((n) => n + 1);
   };
-
-  const loadLastRead = useCallback(async () => {
-    try {
-      const saved = await userStorage.getItem('rihla:lastRead');
-      setLastRead(saved ? JSON.parse(saved) : null);
-    } catch (e) {
-      console.error('Last Read:', e);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { loadLastRead(); }, [loadLastRead]));
 
   const continueSurah = lastRead?.surahId ?? 1;
   const continueAyah = lastRead?.ayah ?? 1;
@@ -178,6 +166,17 @@ export default function LearnScreen() {
         <Text style={[s.intro, { color: colors.textSecondary }]}>
           A quiet place to learn, reflect and return.
         </Text>
+
+        {level === 'new' && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/start-here')} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}>
+          <Ionicons name="sparkles-outline" size={16} color={colors.accent} />
+          <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12 }}>Explore the essentials</Text>
+          <Ionicons name="arrow-forward" size={14} color={colors.accent} />
+        </TouchableOpacity>}
+
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/prophets')} style={[s.bookmark, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 16 }]}>
+          <View style={s.bookmarkLeft}><View style={[s.bookmarkIcon, { backgroundColor: colors.accentTint }]}><Ionicons name="people-outline" size={21} color={colors.accent} /></View><View><Text style={[s.bookmarkTitle, { color: colors.textPrimary }]}>The Prophets</Text><Text style={[s.bookmarkSub, { color: colors.textSecondary }]}>Discover their stories in the Quran</Text></View></View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+        </TouchableOpacity>
 
         <View style={[s.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           {(['quran', 'hadith'] as const).map(x => (

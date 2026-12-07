@@ -1,9 +1,8 @@
-import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Sheet } from '@/components/sheet';
@@ -11,6 +10,9 @@ import { useConnectedCircle } from '@/hooks/use-connected-circle';
 import { usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useReminders } from '@/hooks/use-reminders';
 import { useWeekPrayerStats } from '@/hooks/use-week-prayer-stats';
+import { usePrayerGoals } from '@/hooks/use-prayer-goals';
+import { addGoal as saveGoal, completeGoalStep, type Goal } from '@/services/goals';
+import { auth } from '@/services/firebase';
 import { notificationsSupported, scheduleDailyReminder, sendCelebration } from '@/services/notifications';
 import { addDays, daysElapsedThisWeek, startOfWeek } from '@/services/date-key';
 import { getDuaConsistency } from '@/services/dua-log';
@@ -20,18 +22,9 @@ import { getVersesReadInRange } from '@/services/reading-log';
 import { useTheme } from '@/theme/theme-context';
 import type { ThemeColors } from '@/theme/colors';
 
-const GOALS_KEY = 'rihla:goals';
-
 type IconName = keyof typeof Ionicons.glyphMap;
-type Goal = { id: string; name: string; target: number; current: number; remindDaily: boolean };
 type ShortcutKey = 'goal' | 'reminders' | 'circles';
 type WatchItem = { icon: IconName; title: string; subtitle: string; value: string; delta: string; up: boolean };
-
-const initialGoals: Goal[] = [
-  { id: 'g1', name: 'Complete five daily prayers', target: 5, current: 0, remindDaily: false },
-  { id: 'g2', name: 'Read Quran', target: 7, current: 0, remindDaily: false },
-  { id: 'g3', name: 'Learn a hadith', target: 3, current: 0, remindDaily: false },
-];
 
 const shortcuts: { key: ShortcutKey; icon: IconName; title: string; subtitle: string }[] = [
   { key: 'goal', icon: 'flag-outline', title: 'Set a goal', subtitle: 'Build a habit that sticks' },
@@ -63,11 +56,18 @@ export default function ProgressScreen() {
   const { colors } = useTheme();
   const { times } = usePrayerTimes();
   const { settings: reminderSettings, setPrayer } = useReminders(times);
-  const week = useWeekPrayerStats();
-
-  const [goals, setGoals] = useState<Goal[]>(initialGoals);
-  const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const { log, goals, ready: goalsReady, error: syncError, offline } = usePrayerGoals();
+  const week = useWeekPrayerStats(log);
+  const [goalBusy, setGoalBusy] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState<ShortcutKey | null>(null);
+  const { openGoal } = useLocalSearchParams<{ openGoal?: string }>();
+  const router = useRouter();
+  useFocusEffect(useCallback(() => {
+    if (openGoal === '1') {
+      setActiveSheet('goal');
+      router.setParams({ openGoal: undefined });
+    }
+  }, [openGoal, router]));
   const closeSheet = () => setActiveSheet(null);
 
   const [goalName, setGoalName] = useState('');
@@ -91,8 +91,8 @@ export default function ProgressScreen() {
     const lastWeekStart = addDays(weekStart, -7);
 
     const [fajrNow, fajrPrev, versesNow, versesPrev, duaNow, duaPrev] = await Promise.all([
-      getFajrOnTimeRate(weekStart, elapsed),
-      getFajrOnTimeRate(lastWeekStart, 7),
+      getFajrOnTimeRate(log, weekStart, elapsed),
+      getFajrOnTimeRate(log, lastWeekStart, 7),
       getVersesReadInRange(weekStart, elapsed),
       getVersesReadInRange(lastWeekStart, 7),
       getDuaConsistency(weekStart, elapsed),
@@ -125,32 +125,26 @@ export default function ProgressScreen() {
         up: duaNow >= duaPrev,
       },
     ]);
-  }, []);
+  }, [log]);
 
   useFocusEffect(useCallback(() => { loadWatchlist(); }, [loadWatchlist]));
 
-  useEffect(() => {
-    userStorage.getItem(GOALS_KEY)
-      .then((saved) => {
-        if (saved) setGoals(JSON.parse(saved));
-      })
-      .finally(() => setGoalsLoaded(true));
-  }, []);
-
-  useEffect(() => {
-    if (!goalsLoaded) return;
-    userStorage.setItem(GOALS_KEY, JSON.stringify(goals)).catch(() => {});
-  }, [goals, goalsLoaded]);
-
-  const markGoalDone = (goal: Goal) => {
-    if (goal.current >= goal.target) return;
-    const nextCurrent = goal.current + 1;
-    setGoals((prev) => prev.map((g) => (g.id === goal.id ? { ...g, current: nextCurrent } : g)));
-    void recordCompletion();
-
-    if (nextCurrent >= goal.target) {
-      Alert.alert('Goal completed', `You finished "${goal.name}" for this week. Nice work.`);
-      void sendCelebration('Goal completed', `You finished "${goal.name}" for this week.`);
+  const markGoalDone = async (goal: Goal) => {
+    if (goal.current >= goal.target || goalBusy) return;
+    const uid = auth.currentUser?.uid;
+    setGoalBusy(goal.id);
+    try {
+      const current = await completeGoalStep(goal);
+      if (current === null || auth.currentUser?.uid !== uid) return;
+      void recordCompletion().catch(() => Alert.alert('Activity not saved', 'Check your connection and try again.'));
+      if (current >= goal.target) {
+        Alert.alert('Goal completed', `You finished "${goal.name}" for this week. Nice work.`);
+        void sendCelebration('Goal completed', `You finished "${goal.name}" for this week.`);
+      }
+    } catch {
+      Alert.alert('Goal not updated', 'Connect to the internet and try again.');
+    } finally {
+      setGoalBusy(null);
     }
   };
 
@@ -160,14 +154,14 @@ export default function ProgressScreen() {
       Alert.alert('Give your goal a name', 'e.g. "Read a page of tafsir daily"');
       return;
     }
-    const id = `g${Date.now()}`;
-    setGoals((prev) => [{ id, name, target: goalTarget, current: 0, remindDaily: goalRemind }, ...prev]);
+    const { id, saved } = saveGoal({ name, target: goalTarget, current: 0, remindDaily: goalRemind });
+    void saved.catch(() => Alert.alert('Goal not saved', 'Check your connection and try again.'));
 
     if (goalRemind) {
       const scheduled = await scheduleDailyReminder({
         id: `goal-${id}`,
         title: 'Goal reminder',
-        body: `Have you worked on "${name}" today?`,
+        body: 'Have you worked on your goal today?',
         hour: 20,
         minute: 0,
       });
@@ -180,7 +174,7 @@ export default function ProgressScreen() {
     setGoalTarget(3);
     setGoalRemind(false);
     closeSheet();
-    Alert.alert('Goal added', `"${name}" is now on your list for this week.`);
+    Alert.alert('Goal added', `"${name}" is on your list. Changes sync when connected.`);
   };
 
   const toggleReminder = async (prayer: (typeof prayerNames)[number], value: boolean) => {
@@ -327,7 +321,10 @@ export default function ProgressScreen() {
             <Text style={[styles.sectionLink, { color: colors.accent }]}>+ Add goal</Text>
           </TouchableOpacity>
         </View>
-        {goals.map((goal) => (
+        {!!syncError && <Text style={{ color: colors.negative }}>{syncError}</Text>}
+        {offline && <Text style={{ color: colors.textSecondary }}>Offline: keep the app open until changes sync. Updating goal progress requires internet.</Text>}
+        {!goalsReady && <Text style={{ color: colors.textSecondary }}>Loading goals…</Text>}
+        {goalsReady && goals.map((goal) => (
           <GoalCard key={goal.id} goal={goal} colors={colors} onMarkDone={() => markGoalDone(goal)} />
         ))}
       </ScrollView>

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { auth } from './firebase';
-import { claimLegacyData, clearUserKeys, scopedKey } from './storage-scope';
+import { clearUserKeys, scopedKey } from './storage-scope';
 
 // Drop-in replacement for AsyncStorage for anything personal (progress, chats,
 // bookmarks, goals…). Every key is stored under the signed-in account's id, so a
@@ -12,29 +12,13 @@ import { claimLegacyData, clearUserKeys, scopedKey } from './storage-scope';
 // are dropped. Device-level choices (theme, the level picked in onboarding) go
 // through AsyncStorage directly instead.
 
-const claims = new Map<string, Promise<void>>();
-
-// Moves data from before the per-account split to its owner, once per account
-// per app session. A failed attempt is forgotten so the next call retries.
-function ensureClaimed(uid: string): Promise<void> {
-  let claim = claims.get(uid);
-  if (!claim) {
-    claim = claimLegacyData(AsyncStorage, uid).catch((error) => {
-      claims.delete(uid);
-      throw error;
-    });
-    claims.set(uid, claim);
-  }
-  return claim;
-}
-
+// Legacy values are left untouched until their owner can be confirmed.
 async function scopedKeyForCurrentUser(key: string): Promise<string | null> {
   // Wait until Firebase has restored the saved login, or we would wrongly
   // treat a signed-in person as signed out right after the app opens.
   await auth.authStateReady();
   const uid = auth.currentUser?.uid;
   if (!uid) return null;
-  await ensureClaimed(uid);
   return scopedKey(uid, key);
 }
 
@@ -63,6 +47,5 @@ export const userStorage = {
 
 // Wipes everything saved on this phone for one account (used when it is deleted).
 export function clearUserStorage(uid: string): Promise<number> {
-  claims.delete(uid);
   return clearUserKeys(AsyncStorage, uid);
 }

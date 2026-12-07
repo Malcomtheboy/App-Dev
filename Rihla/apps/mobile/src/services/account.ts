@@ -1,17 +1,27 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
-import { deleteDoc, doc } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, limit, query, writeBatch } from 'firebase/firestore';
 
 import { auth, db } from './firebase';
 import { cancelAllReminders } from './notifications';
 import { clearUserStorage } from './user-storage';
 
-// Permanently deletes the signed-in account: the profile saved online, the
-// login itself, and everything stored on this phone for it.
-//
-// The password is asked for again first (Firebase requires a recent sign-in for
-// this, and it stops someone with an unlocked phone from wiping the account).
-// The online profile goes before the login: once the login is gone we could no
-// longer prove we own that document, and it would be left behind.
+// Deleting a Firestore parent does not delete its subcollections. Keep this
+// list updated whenever another user-owned Firestore collection is introduced.
+const USER_COLLECTIONS = ['bookmarks', 'quran', 'goals', 'prayerDays', 'settings', 'arabicProgress', 'activityDays', 'startHere'] as const;
+
+async function deleteUserCollection(uid: string, name: string): Promise<void> {
+  const ref = collection(db, 'users', uid, name);
+  while (true) {
+    if (auth.currentUser?.uid !== uid) throw new Error('Account changed during deletion.');
+    const snapshot = await getDocsFromServer(query(ref, limit(400)));
+    if (snapshot.empty) return;
+    const batch = writeBatch(db);
+    snapshot.docs.forEach(item => batch.delete(item.ref));
+    await batch.commit();
+  }
+}
+
 export async function deleteAccount(password: string): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw Object.assign(new Error('Not signed in'), { code: 'auth/no-current-user' });
@@ -20,9 +30,16 @@ export async function deleteAccount(password: string): Promise<void> {
 
   const uid = user.uid;
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
-  await deleteDoc(doc(db, 'users', uid));
+  for (const name of USER_COLLECTIONS) await deleteUserCollection(uid, name);
+  if (auth.currentUser?.uid !== uid) throw new Error('Account changed during deletion.');
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'users', uid));
+  await batch.commit();
   await deleteUser(user);
 
-  // The account is gone; tidying up this phone is best-effort.
-  await Promise.allSettled([clearUserStorage(uid), cancelAllReminders()]);
+  await Promise.allSettled([
+    clearUserStorage(uid),
+    AsyncStorage.multiRemove([`rihla:experienceLevel:${uid}`, `rihla:activityDates:${uid}`, `rihla:totalCompletions:${uid}`]),
+    cancelAllReminders(),
+  ]);
 }
