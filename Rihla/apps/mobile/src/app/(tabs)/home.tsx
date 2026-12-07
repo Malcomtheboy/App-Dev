@@ -1,10 +1,10 @@
 import { userStorage } from '@/services/user-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PrayerMomentumCard } from '@/components/prayer-momentum-card';
 import { Sheet } from '@/components/sheet';
 import { usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
@@ -114,8 +114,6 @@ export default function HomeScreen() {
 
   const suggestion = buildSuggestion(level, nextArabicStep(arabicLevels, arabicProgress));
 
-  const prayersCompletedToday = PRAYERS.filter((p) => todayLog[p]).length;
-
   const nextKey = times?.nextPrayer(now);
   const nextTime = times && nextKey && nextKey !== 'none' ? times.timeForPrayer(nextKey) : null;
   const notifications: { title: string; time: string; icon: IconName }[] = [];
@@ -173,43 +171,14 @@ export default function HomeScreen() {
         <Text style={[styles.kicker, { color: colors.accent }]}>{formatDayKicker(new Date())}</Text>
         <Text style={[styles.title, { color: colors.textPrimary }]}>Your day, in balance.</Text>
 
-        <LinearGradient
-          colors={colors.heroGradient as [string, string, string]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { shadowColor: colors.heroShadow }]}
-        >
-          <Ionicons name="moon-outline" size={72} color="rgba(255,255,255,0.07)" style={styles.heroEmblem} />
-          <View style={styles.heroTop}>
-            <Text style={styles.heroLabel}>PRAYER MOMENTUM</Text>
-            <View style={styles.liveChip}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveChipText}>LIVE</Text>
-            </View>
-          </View>
-          <Text style={styles.heroNumber}>
-            {prayersCompletedToday}<Text style={styles.heroSlash}> / {PRAYERS.length}</Text>
-          </Text>
-          <Text style={styles.heroCaption}>prayers completed today · tap to check off</Text>
-          <View style={styles.prayerDots}>
-            {PRAYERS.map((prayer) => {
-              const done = !!todayLog[prayer];
-              const isNext = !done && PRAYERS.findIndex((p) => !todayLog[p]) === PRAYERS.indexOf(prayer);
-              return (
-                <TouchableOpacity
-                  key={prayer}
-                  style={styles.prayerDotItem}
-                  onPress={() => togglePrayer(prayer)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Mark ${prayer} ${done ? 'not done' : 'done'}`}
-                >
-                  <View style={[styles.dot, done ? styles.dotDone : isNext ? styles.dotNext : styles.dotTodo]} />
-                  <Text style={styles.dotLabel}>{prayer}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </LinearGradient>
+        <PrayerMomentumCard
+          times={times}
+          now={now}
+          done={todayLog}
+          onToggle={togglePrayer}
+          fallbackGradient={colors.heroGradient as [string, string, string]}
+          fallbackShadow={colors.heroShadow}
+        />
 
         {promoVisible && (
           <TouchableOpacity
@@ -422,39 +391,6 @@ const styles = StyleSheet.create({
   headerIcon: { height: 38, width: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 30 },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -1, marginTop: 7, marginBottom: 22 },
-  hero: {
-    borderRadius: 26,
-    padding: 22,
-    overflow: 'hidden',
-    shadowOpacity: 1,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 8,
-  },
-  heroEmblem: { position: 'absolute', top: -10, right: -6 },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4, color: 'rgba(255,255,255,0.75)' },
-  liveChip: {
-    flexDirection: 'row',
-    gap: 5,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 20,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-  liveDot: { height: 5, width: 5, borderRadius: 3, backgroundColor: '#FFFFFF' },
-  liveChipText: { fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.85)' },
-  heroNumber: { fontSize: 54, fontWeight: '700', letterSpacing: -3, color: '#FFFFFF', marginTop: 18 },
-  heroSlash: { fontSize: 22, fontWeight: '600', color: 'rgba(255,255,255,0.45)' },
-  heroCaption: { fontSize: 12, color: 'rgba(255,255,255,0.72)', marginTop: 5 },
-  prayerDots: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 24 },
-  prayerDotItem: { alignItems: 'center', gap: 7 },
-  dot: { height: 8, width: 8, borderRadius: 4 },
-  dotDone: { backgroundColor: '#FFFFFF' },
-  dotNext: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#FFFFFF' },
-  dotTodo: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.3)' },
-  dotLabel: { color: 'rgba(255,255,255,0.7)', fontSize: 9, fontWeight: '500' },
   promo: {
     marginTop: 16,
     borderRadius: 20,
