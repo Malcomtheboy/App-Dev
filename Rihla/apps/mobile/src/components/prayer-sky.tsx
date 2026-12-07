@@ -37,7 +37,7 @@ const STARS = (() => {
     r: 0.6 + rnd() * 0.9,
     o: 0.45 + rnd() * 0.55,
     group: i % 2,
-  })).filter((s) => !(s.x > 0.74 && s.y < 0.22));
+  })).filter((s) => !(s.x > 0.64 && s.y < 0.3)); // keep the corner behind the Settings button clear
 })();
 
 function useLoop(duration: number, enabled: boolean, reverse = true): SharedValue<number> {

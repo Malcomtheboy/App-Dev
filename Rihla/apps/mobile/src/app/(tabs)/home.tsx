@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PrayerMomentumCard } from '@/components/prayer-momentum-card';
 import { Sheet } from '@/components/sheet';
 import { calculationMethods, usePrayerTimes } from '@/hooks/use-prayer-times';
 import { useExperienceLevel } from '@/hooks/use-experience-level';
@@ -107,8 +107,6 @@ export default function HomeScreen() {
   const suggestion = buildSuggestion(level, nextArabicStep(arabicLevels, arabicProgress));
   const dailySuggestion = getDailySuggestion(now);
 
-  const prayersCompletedToday = PRAYERS.filter((p) => todayLog[p]).length;
-
   const nextKey = nextPrayer?.name;
   const nextTime = nextPrayer?.time;
   const notifications: { title: string; time: string; icon: IconName }[] = [];
@@ -172,60 +170,31 @@ export default function HomeScreen() {
 
         {!!prayerError && <Text style={{ color: colors.negative, marginBottom: 12 }}>{prayerError}</Text>}
         {prayerOffline && <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>Offline: keep the app open until your prayers sync.</Text>}
-        <LinearGradient
-          colors={colors.heroGradient as [string, string, string]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { shadowColor: colors.heroShadow }]}
+        <PrayerMomentumCard
+          times={times}
+          now={now}
+          done={todayLog}
+          onToggle={togglePrayer}
+          onOpenSettings={() => router.push('/prayer-times')}
+          fallbackGradient={colors.heroGradient as [string, string, string]}
+          fallbackShadow={colors.heroShadow}
         >
-          <Ionicons name="moon-outline" size={72} color="rgba(255,255,255,0.07)" style={styles.heroEmblem} />
-          <View style={styles.heroTop}>
-            <Text style={styles.heroLabel}>PRAYER MOMENTUM</Text>
-            <TouchableOpacity style={styles.heroSettings} onPress={() => router.push('/prayer-times')} accessibilityRole="button" accessibilityLabel="Prayer times and settings">
-              <Ionicons name="options-outline" size={15} color="#FFFFFF" />
-              <Text style={styles.heroSettingsText}>Settings</Text>
-            </TouchableOpacity>
+          <View style={styles.nextCardHeading}>
+            <Text style={styles.nextOverline}>NEXT PRAYER{nextPrayer?.tomorrow ? ' · TOMORROW' : ''}</Text>
+            <Ionicons name="time-outline" size={19} color="rgba(255,255,255,0.8)" />
           </View>
-          <View style={styles.nextCard}>
-            <View style={styles.nextCardHeading}>
-              <Text style={styles.nextOverline}>NEXT PRAYER{nextPrayer?.tomorrow ? ' · TOMORROW' : ''}</Text>
-              <Ionicons name="time-outline" size={19} color="rgba(255,255,255,0.8)" />
-            </View>
-            {nextPrayer ? (
-              <>
-                <View style={styles.nextMain}>
-                  <Text style={styles.nextName}>{nextPrayer.name.charAt(0).toUpperCase()}{nextPrayer.name.slice(1)}</Text>
-                  <Text style={styles.nextTime}>{formatClock(nextPrayer.time)}</Text>
-                </View>
-                <Text style={styles.heroLocation}>In {formatCountdown(nextPrayer.time.getTime() - now.getTime())} · updates automatically</Text>
-              </>
-            ) : <Text style={styles.heroNext}>{prayerTimesLoading ? 'Finding prayer times…' : prayerTimesMessage ?? 'Prayer times unavailable'}</Text>}
-            <Text style={styles.heroLocation}>{place ?? 'Location unavailable'} · {calculationMethods.find((item) => item.key === method)?.label}</Text>
-            {now.getDay() === 5 && <Text style={styles.heroLocation}>{jumuah ? `Jumu’ah · ${jumuah} (your saved mosque time)` : 'Jumu’ah: add your mosque time in settings'}</Text>}
-          </View>
-          <View style={styles.progressHeading}>
-            <View><Text style={styles.progressTitle}>Your prayers today</Text><Text style={styles.heroCaption}>Tap a prayer to check it off</Text></View>
-            <Text style={styles.progressCount}>{prayersCompletedToday}<Text style={styles.progressTotal}> / {PRAYERS.length}</Text></Text>
-          </View>
-          <View style={styles.prayerDots}>
-            {PRAYERS.map((prayer) => {
-              const done = !!todayLog[prayer];
-              return (
-                <TouchableOpacity
-                  key={prayer}
-                  style={styles.prayerDotItem}
-                  onPress={() => togglePrayer(prayer)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Mark ${prayer} ${done ? 'not done' : 'done'}`}
-                  accessibilityState={{ checked: done }}
-                >
-                  <View style={[styles.prayerCheck, done && styles.prayerCheckDone]}>{done && <Ionicons name="checkmark" size={16} color="#07563e" />}</View>
-                  <Text style={styles.dotLabel}>{prayer}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </LinearGradient>
+          {nextPrayer ? (
+            <>
+              <View style={styles.nextMain}>
+                <Text style={styles.nextName}>{nextPrayer.name.charAt(0).toUpperCase()}{nextPrayer.name.slice(1)}</Text>
+                <Text style={styles.nextTime}>{formatClock(nextPrayer.time)}</Text>
+              </View>
+              <Text style={styles.heroLocation}>In {formatCountdown(nextPrayer.time.getTime() - now.getTime())} · updates automatically</Text>
+            </>
+          ) : <Text style={styles.heroNext}>{prayerTimesLoading ? 'Finding prayer times…' : prayerTimesMessage ?? 'Prayer times unavailable'}</Text>}
+          <Text style={styles.heroLocation}>{place ?? 'Location unavailable'} · {calculationMethods.find((item) => item.key === method)?.label}</Text>
+          {now.getDay() === 5 && <Text style={styles.heroLocation}>{jumuah ? `Jumu’ah · ${jumuah} (your saved mosque time)` : 'Jumu’ah: add your mosque time in settings'}</Text>}
+        </PrayerMomentumCard>
 
         {promoVisible && (
           <View style={[styles.promo, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
@@ -417,6 +386,8 @@ export default function HomeScreen() {
   );
 }
 
+const onSky = { textShadowColor: 'rgba(0,0,0,0.3)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 } as const;
+
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: { padding: 18, paddingBottom: 120 },
@@ -426,38 +397,13 @@ const styles = StyleSheet.create({
   headerIcon: { height: 38, width: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginTop: 30 },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -1, marginTop: 7, marginBottom: 22 },
-  hero: {
-    borderRadius: 26,
-    padding: 22,
-    overflow: 'hidden',
-    shadowOpacity: 1,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 8,
-  },
-  heroEmblem: { position: 'absolute', top: -10, right: -6 },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4, color: 'rgba(255,255,255,0.75)' },
-  heroSettings: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 12, paddingVertical: 9 },
-  heroSettingsText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
-  nextCard: { marginTop: 20, padding: 16, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
   nextCardHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  nextOverline: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1, color: 'rgba(255,255,255,0.72)' },
+  nextOverline: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1, color: 'rgba(255,255,255,0.72)', ...onSky },
   nextMain: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 8 },
-  nextName: { color: '#FFFFFF', fontSize: 27, fontWeight: '700', flexShrink: 1 },
-  nextTime: { color: '#FFFFFF', fontSize: 23, fontWeight: '700' },
-  heroCaption: { fontSize: 11, color: 'rgba(255,255,255,0.7)', marginTop: 4 },
-  heroNext: { fontSize: 13, fontWeight: '600', color: '#FFFFFF', marginTop: 10, lineHeight: 19 },
-  heroLocation: { fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 7, lineHeight: 16 },
-  progressHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 },
-  progressTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  progressCount: { color: '#FFFFFF', fontSize: 25, fontWeight: '700' },
-  progressTotal: { color: 'rgba(255,255,255,0.6)', fontSize: 15 },
-  prayerDots: { flexDirection: 'row', marginTop: 16 },
-  prayerDotItem: { flex: 1, minWidth: 0, alignItems: 'center', gap: 7, paddingVertical: 6 },
-  prayerCheck: { height: 34, width: 34, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
-  prayerCheckDone: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
-  dotLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '600' },
+  nextName: { color: '#FFFFFF', fontSize: 27, fontWeight: '700', flexShrink: 1, ...onSky },
+  nextTime: { color: '#FFFFFF', fontSize: 23, fontWeight: '700', ...onSky },
+  heroNext: { fontSize: 13, fontWeight: '600', color: '#FFFFFF', marginTop: 10, lineHeight: 19, ...onSky },
+  heroLocation: { fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 7, lineHeight: 16, ...onSky },
   promo: {
     marginTop: 16,
     borderRadius: 20,
