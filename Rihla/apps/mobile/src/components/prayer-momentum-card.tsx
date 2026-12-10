@@ -7,7 +7,7 @@ import { PRAYERS, type Prayer } from '@/services/prayer-log';
 import { hasValidTimes, skyAt, type SkyTimes } from '@/services/sky';
 
 type PrayerMomentumCardProps = {
-  /** Today's prayer times. Without them (no location yet) the card falls back to the plain green gradient. */
+  /** Today's prayer times. The same Prayer Momentum layout remains visible while location is being set. */
   times: Partial<SkyTimes> | null;
   now: Date;
   done: Partial<Record<Prayer, unknown>>;
@@ -15,7 +15,6 @@ type PrayerMomentumCardProps = {
   onOpenSettings: () => void;
   /** The next-prayer block (name, time, countdown, place). Sits right on the sky, or in a glass panel on the plain card. */
   children: ReactNode;
-  fallbackGradient: readonly [string, string, string];
   fallbackShadow: string;
 };
 
@@ -29,7 +28,6 @@ export function PrayerMomentumCard({
   onToggle,
   onOpenSettings,
   children,
-  fallbackGradient,
   fallbackShadow,
 }: PrayerMomentumCardProps) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -104,12 +102,14 @@ export function PrayerMomentumCard({
   if (!sky) {
     return (
       <LinearGradient
-        colors={fallbackGradient as [string, string, string]}
+        colors={['#111A35', '#263E63', '#536579']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.card, { shadowColor: fallbackShadow }]}
       >
-        <Ionicons name="moon-outline" size={72} color="rgba(255,255,255,0.07)" style={styles.emblem} />
+        <View pointerEvents="none" style={styles.fallbackHorizon} />
+        <View pointerEvents="none" style={styles.fallbackHillFar} />
+        <View pointerEvents="none" style={styles.fallbackHillNear} />
         {content}
       </LinearGradient>
     );
@@ -145,7 +145,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 14 },
     elevation: 8,
   },
-  emblem: { position: 'absolute', top: -10, right: -6 },
+  fallbackHorizon: { position: 'absolute', left: -50, right: -50, bottom: 45, height: 125, borderRadius: 100, backgroundColor: 'rgba(230,169,130,0.12)' },
+  fallbackHillFar: { position: 'absolute', left: -20, right: -20, bottom: -92, height: 180, borderRadius: 110, backgroundColor: '#203C4A' },
+  fallbackHillNear: { position: 'absolute', left: -40, right: -30, bottom: -120, height: 175, borderRadius: 110, backgroundColor: '#142D3A' },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   label: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4, color: 'rgba(255,255,255,0.85)', ...shadow },
   settings: {

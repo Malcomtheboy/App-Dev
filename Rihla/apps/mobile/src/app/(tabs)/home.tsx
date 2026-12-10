@@ -42,7 +42,7 @@ type SheetKey = 'notifications' | 'lesson' | 'dua';
 
 export default function HomeScreen() {
   const { colors } = useTheme();
-  const { times, now, nextPrayer, place, method, loading: prayerTimesLoading, message: prayerTimesMessage, jumuah } = usePrayerTimes();
+  const { times, now, nextPrayer, place, method, loading: prayerTimesLoading, jumuah } = usePrayerTimes();
   const { initial } = useProfile();
   const { level } = useExperienceLevel();
   const { items: arabicItems } = useArabicProgress();
@@ -176,7 +176,6 @@ export default function HomeScreen() {
           done={todayLog}
           onToggle={togglePrayer}
           onOpenSettings={() => router.push('/prayer-times')}
-          fallbackGradient={colors.heroGradient as [string, string, string]}
           fallbackShadow={colors.heroShadow}
         >
           <View style={styles.nextCardHeading}>
@@ -191,9 +190,15 @@ export default function HomeScreen() {
               </View>
               <Text style={styles.heroLocation}>In {formatCountdown(nextPrayer.time.getTime() - now.getTime())} · updates automatically</Text>
             </>
-          ) : <Text style={styles.heroNext}>{prayerTimesLoading ? 'Finding prayer times…' : prayerTimesMessage ?? 'Prayer times unavailable'}</Text>}
-          <Text style={styles.heroLocation}>{place ?? 'Location unavailable'} · {calculationMethods.find((item) => item.key === method)?.label}</Text>
-          {now.getDay() === 5 && <Text style={styles.heroLocation}>{jumuah ? `Jumu’ah · ${jumuah} (your saved mosque time)` : 'Jumu’ah: add your mosque time in settings'}</Text>}
+          ) : <Text style={styles.heroNext}>{prayerTimesLoading ? 'Finding your prayer times…' : 'Add a location to see your prayer times and next-prayer countdown.'}</Text>}
+          {times ? <Text style={styles.heroLocation}>{place ?? 'Your location'} · {calculationMethods.find((item) => item.key === method)?.label}</Text> : !prayerTimesLoading && (
+            <TouchableOpacity style={styles.locationAction} accessibilityRole="button" onPress={() => router.push('/prayer-times')}>
+              <Ionicons name="location-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.locationActionText}>Set your city manually</Text>
+              <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+          )}
+          {times && now.getDay() === 5 && <Text style={styles.heroLocation}>{jumuah ? `Jumu’ah · ${jumuah} (your saved mosque time)` : 'Jumu’ah: add your mosque time in settings'}</Text>}
         </PrayerMomentumCard>
 
         {promoVisible && (
@@ -404,6 +409,8 @@ const styles = StyleSheet.create({
   nextTime: { color: '#FFFFFF', fontSize: 23, fontWeight: '700', ...onSky },
   heroNext: { fontSize: 13, fontWeight: '600', color: '#FFFFFF', marginTop: 10, lineHeight: 19, ...onSky },
   heroLocation: { fontSize: 11, color: 'rgba(255,255,255,0.8)', marginTop: 7, lineHeight: 16, ...onSky },
+  locationAction: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.15)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  locationActionText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   promo: {
     marginTop: 16,
     borderRadius: 20,

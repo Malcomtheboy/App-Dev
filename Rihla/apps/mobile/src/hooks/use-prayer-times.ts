@@ -3,7 +3,7 @@ import { CalculationMethod, Coordinates, PrayerTimes } from 'adhan';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getNextPrayer, validPrayerTimes } from '@/services/next-prayer';
-import { calculationMethods, defaultPrayerTimeSettings, loadPrayerTimeSettings, savePrayerTimeSettings, subscribePrayerTimeSettings, type MethodKey } from '@/services/prayer-time-settings';
+import { calculationMethods, defaultPrayerTimeSettings, loadPrayerTimeSettings, savePrayerTimeSettings, subscribePrayerTimeSettings, type ManualLocation, type MethodKey } from '@/services/prayer-time-settings';
 import { auth } from '@/services/firebase';
 
 export { calculationMethods };
@@ -42,11 +42,37 @@ export function usePrayerTimes() {
     await savePrayerTimeSettings(next);
     setSettings(next);
   };
+  const setManualLocation = async (location: ManualLocation) => {
+    const next = { ...settings, manualLocation: location };
+    await savePrayerTimeSettings(next);
+    setSettings(next);
+    setCoords({ latitude: location.latitude, longitude: location.longitude });
+    setPlace(location.label);
+    setMessage(null);
+    setLoading(false);
+  };
+  const clearManualLocation = async () => {
+    const next = { ...settings, manualLocation: undefined };
+    await savePrayerTimeSettings(next);
+    setSettings(next);
+    setCoords(null);
+    setPlace(null);
+    setRetryCount((value) => value + 1);
+  };
 
   useEffect(() => {
+    if (!settingsLoaded) return;
     let live = true;
 
     const load = async () => {
+      if (settings.manualLocation) {
+        setCoords({ latitude: settings.manualLocation.latitude, longitude: settings.manualLocation.longitude });
+        setPlace(settings.manualLocation.label);
+        setMessage(null);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       setMessage(null);
       setCoords(null);
@@ -92,7 +118,7 @@ export function usePrayerTimes() {
     return () => {
       live = false;
     };
-  }, [retryCount]);
+  }, [retryCount, settingsLoaded, settings.manualLocation]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 30000);
@@ -117,6 +143,9 @@ export function usePrayerTimes() {
     now,
     method,
     setMethod,
+    manualLocation: settings.manualLocation ?? null,
+    setManualLocation,
+    clearManualLocation,
     jumuah: settings.jumuah,
     setJumuah,
     nextPrayer,

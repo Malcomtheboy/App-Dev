@@ -13,7 +13,8 @@ export const calculationMethods: { key: MethodKey; label: string }[] = [
 
 const KEY = 'rihla:prayerTimeSettings';
 const listeners = new Set<(uid: string, settings: PrayerTimeSettings) => void>();
-export type PrayerTimeSettings = { method: MethodKey; jumuah: string };
+export type ManualLocation = { latitude: number; longitude: number; label: string };
+export type PrayerTimeSettings = { method: MethodKey; jumuah: string; manualLocation?: ManualLocation };
 export const defaultPrayerTimeSettings: PrayerTimeSettings = { method: 'MuslimWorldLeague', jumuah: '' };
 export function validJumuah(value: string) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(value); }
 export async function loadPrayerTimeSettings(): Promise<PrayerTimeSettings> {
@@ -23,6 +24,9 @@ export async function loadPrayerTimeSettings(): Promise<PrayerTimeSettings> {
     return {
       method: calculationMethods.some((item) => item.key === saved.method) ? saved.method : 'MuslimWorldLeague',
       jumuah: typeof saved.jumuah === 'string' && validJumuah(saved.jumuah) ? saved.jumuah : '',
+      ...(saved.manualLocation && Number.isFinite(saved.manualLocation.latitude) && Number.isFinite(saved.manualLocation.longitude) && typeof saved.manualLocation.label === 'string'
+        ? { manualLocation: { latitude: saved.manualLocation.latitude, longitude: saved.manualLocation.longitude, label: saved.manualLocation.label } }
+        : {}),
     };
   } catch { return defaultPrayerTimeSettings; }
 }

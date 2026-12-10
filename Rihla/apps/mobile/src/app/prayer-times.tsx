@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Prayer } from 'adhan';
 import { useState } from 'react';
+import * as Location from 'expo-location';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -27,10 +28,34 @@ const prayerMeta: { key: Exclude<PrayerName, 'none'>; label: string; icon: IconN
 
 export default function PrayerTimesScreen() {
   const { colors } = useTheme();
-  const { place, loading, message, retry, now, method, setMethod, times, nextPrayer: next, jumuah, setJumuah } = usePrayerTimes();
+  const { place, loading, message, retry, now, method, setMethod, times, nextPrayer: next, jumuah, setJumuah, manualLocation, setManualLocation, clearManualLocation } = usePrayerTimes();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [jumuahOpen, setJumuahOpen] = useState(false);
   const [jumuahInput, setJumuahInput] = useState('');
+  const [manualPlaceInput, setManualPlaceInput] = useState('');
+  const [savingManualPlace, setSavingManualPlace] = useState(false);
+
+  const saveManualPlace = async () => {
+    const query = manualPlaceInput.trim();
+    if (!query) {
+      Alert.alert('Enter a city', 'Add a city and country, such as Oslo, Norway.');
+      return;
+    }
+    setSavingManualPlace(true);
+    try {
+      const [result] = await Location.geocodeAsync(query);
+      if (!result) {
+        Alert.alert('Place not found', 'Try a city and country, such as Oslo, Norway.');
+        return;
+      }
+      await setManualLocation({ latitude: result.latitude, longitude: result.longitude, label: query });
+      Alert.alert('Location saved', `Prayer times will use ${query}.`);
+    } catch {
+      Alert.alert('Could not set this city', 'Check the spelling and your connection, then try again.');
+    } finally {
+      setSavingManualPlace(false);
+    }
+  };
 
   const nextPrayer = next?.name ?? Prayer.None;
   const currentPrayer = times?.currentPrayer(now) ?? Prayer.None;
@@ -63,6 +88,37 @@ export default function PrayerTimesScreen() {
         <View style={styles.settingsIntro}>
           <Text style={[styles.settingsTitle, { color: colors.textPrimary }]}>Prayer settings</Text>
           <Text style={[styles.methodValue, { color: colors.textSecondary }]}>Change your calculation method, Jumu’ah time or location below.</Text>
+        </View>
+
+        <View style={[styles.locationSettings, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
+          <View style={styles.locationHeading}>
+            <View style={[styles.prayerIcon, { backgroundColor: colors.iconCircle, borderColor: colors.iconBorder }]}><Ionicons name="location-outline" size={17} color={colors.accent} /></View>
+            <View style={styles.flex}>
+              <Text style={[styles.prayerName, { color: colors.textPrimary }]}>Prayer location</Text>
+              <Text style={[styles.methodValue, { color: colors.textSecondary }]}>{manualLocation ? `${place ?? manualLocation.label} · set manually` : place ?? (loading ? 'Finding your location…' : 'No location set')}</Text>
+            </View>
+          </View>
+          <Text style={[styles.locationHelp, { color: colors.textSecondary }]}>No location permission? Enter your city instead. This works without sharing your device location.</Text>
+          <TextInput
+            value={manualPlaceInput}
+            onChangeText={setManualPlaceInput}
+            placeholder="City and country, e.g. Oslo, Norway"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            onSubmitEditing={() => void saveManualPlace()}
+            style={[styles.locationInput, { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }]}
+            accessibilityLabel="Enter a city and country for prayer times"
+          />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Set prayer location manually"
+            disabled={savingManualPlace}
+            onPress={() => void saveManualPlace()}
+            style={[styles.locationSave, { backgroundColor: colors.accent, opacity: savingManualPlace ? 0.7 : 1 }]}
+          >
+            {savingManualPlace ? <ActivityIndicator color={colors.accentOn} /> : <Text style={[styles.retryText, { color: colors.accentOn }]}>Use this city</Text>}
+          </TouchableOpacity>
+          {manualLocation && <TouchableOpacity accessibilityRole="button" onPress={() => void clearManualLocation().catch(() => Alert.alert('Could not update location', 'Please try again.'))} style={styles.locationReset}><Text style={[styles.locationResetText, { color: colors.accent }]}>Switch to device location</Text></TouchableOpacity>}
         </View>
 
         <TouchableOpacity
@@ -201,6 +257,13 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
   settingsIntro: { marginTop: 22 },
   settingsTitle: { fontSize: 15, fontWeight: '700' },
+  locationSettings: { marginTop: 14, borderWidth: 1, borderRadius: 20, padding: 14, shadowOpacity: 1, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
+  locationHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  locationHelp: { fontSize: 11.5, lineHeight: 17, marginTop: 12 },
+  locationInput: { borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 11, fontSize: 13, marginTop: 10 },
+  locationSave: { height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  locationReset: { alignSelf: 'center', paddingVertical: 12 },
+  locationResetText: { fontSize: 12, fontWeight: '700' },
   brand: { fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 2 },
   hero: {
     borderRadius: 26,
