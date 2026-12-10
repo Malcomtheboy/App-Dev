@@ -79,6 +79,7 @@ export default function StartHereScreen() {
 
   const openTopic = (id: StartTopic['id']) => {
     if (id === 'belief') { setFaithPhase('intro'); return; }
+    if (id === 'prophets') { router.push('/prophets'); return; }
     const topic = startTopics.find(item => item.id === id);
     if (topic) { setOtherStep(0); setOtherTopic(topic); setOtherPhase('intro'); }
   };

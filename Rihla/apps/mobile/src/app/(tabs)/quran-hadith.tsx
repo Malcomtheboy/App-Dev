@@ -178,6 +178,11 @@ export default function LearnScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
         </TouchableOpacity>
 
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/adhkar' as any)} style={[s.bookmark, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 10 }]}>
+          <View style={s.bookmarkLeft}><View style={[s.bookmarkIcon, { backgroundColor: colors.accentTint }]}><Ionicons name="sync-outline" size={21} color={colors.accent} /></View><View><Text style={[s.bookmarkTitle, { color: colors.textPrimary }]}>Adhkar & Tasbih</Text><Text style={[s.bookmarkSub, { color: colors.textSecondary }]}>Remember Allah and keep count</Text></View></View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+        </TouchableOpacity>
+
         <View style={[s.tabs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           {(['quran', 'hadith'] as const).map(x => (
             <TouchableOpacity
